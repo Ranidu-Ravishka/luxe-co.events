@@ -1,5 +1,6 @@
 <?php
 require_once '../includes/config.php';
+require_once __DIR__ . '/../includes/upload_helpers.php';
 requireAdmin();
 
 // Function to send email notification
@@ -13,10 +14,17 @@ function sendEmailNotification($to, $subject, $message) {
 
 // Handle status updates and planner assignments
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_csrf_token();
     if (isset($_POST['action']) && isset($_POST['plan_id'])) {
-        $plan_id = $_POST['plan_id'];
+        $plan_id = filter_var($_POST['plan_id'], FILTER_VALIDATE_INT);
         $action = $_POST['action'];
         $message = '';
+        $filesToDelete = null;
+        if ($plan_id === false || $plan_id < 1) {
+            $_SESSION['error'] = 'The wedding plan selection was invalid.';
+            header('Location: wedding-plans.php');
+            exit();
+        }
         
         switch ($action) {
             case 'assign_planner':
@@ -153,7 +161,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
                 
             case 'delete':
-                // First get the file paths
                 $get_files_sql = "SELECT guest_list_file, invitation_files FROM wedding_plans WHERE id = ?";
                 $stmt = $conn->prepare($get_files_sql);
                 $stmt->bind_param("i", $plan_id);
@@ -161,28 +168,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $result = $stmt->get_result();
                 $files = $result->fetch_assoc();
                 $stmt->close();
-                
-                // Delete physical files
-                if ($files) {
-                    if ($files['guest_list_file']) {
-                        $guest_list_path = __DIR__ . '/../' . $files['guest_list_file'];
-                        if (file_exists($guest_list_path)) {
-                            unlink($guest_list_path);
-                        }
-                    }
-                    
-                    if ($files['invitation_files']) {
-                        $invitation_files = json_decode($files['invitation_files'], true);
-                        if ($invitation_files) {
-                            foreach ($invitation_files as $file) {
-                                $file_path = __DIR__ . '/../' . $file;
-                                if (file_exists($file_path)) {
-                                    unlink($file_path);
-                                }
-                            }
-                        }
-                    }
-                }
+                $filesToDelete = $files;
                 
                 $stmt = $conn->prepare("DELETE FROM wedding_plans WHERE id = ?");
                 $stmt->bind_param("i", $plan_id);
@@ -194,6 +180,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (isset($stmt) && $action !== 'assign_planner') {
             if ($stmt->execute()) {
                 $_SESSION['success'] = $message;
+                if ($action === 'delete' && is_array($filesToDelete)) {
+                    if (!empty($filesToDelete['guest_list_file'])) {
+                        remove_managed_upload((string) $filesToDelete['guest_list_file'], 'guest_lists');
+                    }
+                    $invitationFiles = json_decode((string) ($filesToDelete['invitation_files'] ?? ''), true);
+                    if (is_array($invitationFiles)) {
+                        foreach ($invitationFiles as $file) {
+                            if (is_string($file)) {
+                                remove_managed_upload($file, 'invitations');
+                            }
+                        }
+                    }
+                }
             } else {
                 $_SESSION['error'] = "Error performing action. Please try again.";
             }
@@ -409,7 +408,7 @@ include 'includes/header.php';
                                                     <?php if ($plan['guest_list_file']): ?>
                                                         <div class="mt-3">
                                                             <h6>Guest List</h6>
-                                                            <a href="../uploads/<?php echo $plan['guest_list_file']; ?>" target="_blank" class="btn btn-sm btn-primary">
+                                                            <a href="<?= htmlspecialchars(site_url('pages/download_wedding_upload.php?plan_id=' . (int) $plan['id'] . '&file_type=guest_list'), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-primary">
                                                                 <i class="fas fa-download"></i> Download Guest List
                                                             </a>
                                                         </div>
@@ -420,9 +419,9 @@ include 'includes/header.php';
                                                         <div class="mt-3">
                                                             <h6>Invitation Designs</h6>
                                                             <div class="row">
-                                                                <?php foreach ($invitation_files as $file): ?>
+                                                                <?php foreach ($invitation_files as $index => $file): ?>
                                                                     <div class="col-md-4 mb-2">
-                                                                        <a href="../uploads/<?php echo $file; ?>" target="_blank" class="btn btn-sm btn-secondary">
+                                                                        <a href="<?= htmlspecialchars(site_url('pages/download_wedding_upload.php?plan_id=' . (int) $plan['id'] . '&file_type=invitation&index=' . (int) $index), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm btn-secondary">
                                                                             <i class="fas fa-image"></i> View Design
                                                                         </a>
                                                                     </div>

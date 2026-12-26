@@ -1,8 +1,4 @@
 <?php
-// Enable error reporting for debugging
-error_reporting(E_ALL);
-ini_set('display_errors', 1);
-
 // Include configuration
 require_once '../includes/config.php';
 
@@ -19,8 +15,8 @@ try {
         'bookings' => $conn->query("SELECT COUNT(*) as count FROM bookings")->fetch_assoc()['count'],
         'services' => $conn->query("SELECT COUNT(*) as count FROM services")->fetch_assoc()['count'],
         'testimonials' => $conn->query("SELECT COUNT(*) as count FROM testimonials")->fetch_assoc()['count'],
-        'total_revenue' => $conn->query("SELECT COALESCE(SUM(total_amount), 0) as total FROM bookings WHERE status = 'confirmed'")->fetch_assoc()['total'],
-        'monthly_revenue' => $conn->query("SELECT COALESCE(SUM(total_amount), 0) as total FROM bookings WHERE status = 'confirmed' AND MONTH(created_at) = MONTH(CURRENT_DATE()) AND YEAR(created_at) = YEAR(CURRENT_DATE())")->fetch_assoc()['total'],
+        'total_revenue' => $conn->query("SELECT COALESCE(SUM(amount), 0) as total FROM payments WHERE status = 'completed'")->fetch_assoc()['total'],
+        'monthly_revenue' => $conn->query("SELECT COALESCE(SUM(amount), 0) as total FROM payments WHERE status = 'completed' AND MONTH(payment_date) = MONTH(CURRENT_DATE()) AND YEAR(payment_date) = YEAR(CURRENT_DATE())")->fetch_assoc()['total'],
         'pending_plans' => $conn->query("SELECT COUNT(*) as count FROM wedding_plans WHERE status = 'pending'")->fetch_assoc()['count'],
         'active_plans' => $conn->query("SELECT COUNT(*) as count FROM wedding_plans WHERE status = 'in_progress'")->fetch_assoc()['count']
     ];
@@ -65,13 +61,13 @@ try {
 
     // Get monthly revenue data for chart
     $monthly_revenue = $conn->query("
-        SELECT 
-            DATE_FORMAT(created_at, '%Y-%m') as month,
-            SUM(total_amount) as revenue
-        FROM bookings
-        WHERE status = 'confirmed'
-        AND created_at >= DATE_SUB(CURRENT_DATE(), INTERVAL 6 MONTH)
-        GROUP BY DATE_FORMAT(created_at, '%Y-%m')
+        SELECT
+            DATE_FORMAT(payment_date, '%Y-%m') as month,
+            SUM(amount) as revenue
+        FROM payments
+        WHERE status = 'completed'
+        AND payment_date >= DATE_SUB(CURRENT_DATE(), INTERVAL 6 MONTH)
+        GROUP BY DATE_FORMAT(payment_date, '%Y-%m')
         ORDER BY month ASC
     ");
     $revenue_data = [];
@@ -80,7 +76,9 @@ try {
     }
 
 } catch (Exception $e) {
-    die("Database error: " . $e->getMessage());
+    error_log('Admin dashboard query failed: ' . $e->getMessage());
+    http_response_code(500);
+    exit('The dashboard could not be loaded.');
 }
 
 // Include header

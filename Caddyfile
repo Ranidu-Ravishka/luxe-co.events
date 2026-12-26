@@ -1,0 +1,14 @@
+:80 {
+    root * /app
+
+    @blocked path /.env* /.git* /database/* /bin/* /logs/* /includes/config.php /includes/paypal_config.php /includes/MysqliSessionHandler.php /includes/upload_helpers.php /uploads/guest_lists/* /uploads/invitations/*
+    respond @blocked 404
+
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+
+    php_server
+}

@@ -1,5 +1,4 @@
 <?php
-session_start();
 require_once('../includes/config.php');
 
 // Check if user is logged in
@@ -7,6 +6,13 @@ if (!isset($_SESSION['user_id'])) {
     echo json_encode(['success' => false, 'message' => 'Please log in to add items to cart']);
     exit();
 }
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    header('Allow: POST');
+    exit();
+}
+require_csrf_token();
 
 // Check if service ID is provided
 if (!isset($_POST['service_id'])) {

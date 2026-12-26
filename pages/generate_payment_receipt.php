@@ -1,20 +1,17 @@
 <?php
-session_start();
-require_once('../includes/config.php');
+require_once __DIR__ . '/../includes/config.php';
 
-// Check if user is logged in
-if (!isset($_SESSION['user_id'])) {
-    die('Please log in to download receipts');
+if (!isLoggedIn()) {
+    header('Location: ' . site_url('includes/login & registration.php'));
+    exit();
 }
 
-// Check if payment ID is provided
-if (!isset($_GET['payment_id'])) {
-    die('Payment ID is required');
+$paymentId = filter_input(INPUT_GET, 'payment_id', FILTER_VALIDATE_INT);
+if (!$paymentId || $paymentId < 1) {
+    http_response_code(400);
+    exit('Invalid payment reference.');
 }
 
-$payment_id = (int)$_GET['payment_id'];
-
-// Get payment details
 $query = "SELECT p.*, b.booking_date, b.event_date, b.guest_count, b.total_amount,
           s.name as service_name, s.price as service_price,
           u.full_name, u.email, u.phone
@@ -22,28 +19,29 @@ $query = "SELECT p.*, b.booking_date, b.event_date, b.guest_count, b.total_amoun
           JOIN bookings b ON p.booking_id = b.id
           JOIN services s ON b.service_id = s.id
           JOIN users u ON b.user_id = u.id
-          WHERE p.id = ? AND b.user_id = ?";
+          WHERE p.id = ? AND b.user_id = ? AND p.status = 'completed'";
 
 $stmt = $conn->prepare($query);
-$stmt->bind_param("ii", $payment_id, $_SESSION['user_id']);
+$stmt->bind_param("ii", $paymentId, $_SESSION['user_id']);
 $stmt->execute();
 $result = $stmt->get_result();
 $payment = $result->fetch_assoc();
 
 if (!$payment) {
-    die('Payment not found or unauthorized access');
+    http_response_code(404);
+    exit('Payment receipt not found.');
 }
 
-// Set headers for PDF download
-header('Content-Type: text/html');
-header('Content-Disposition: attachment; filename="Payment_Receipt_' . $payment['transaction_id'] . '.html"');
+header('Content-Type: text/html; charset=utf-8');
+header('Content-Disposition: attachment; filename="Payment_Receipt_' . $paymentId . '.html"');
+$escape = static fn($value): string => htmlspecialchars((string) ($value ?? ''), ENT_QUOTES, 'UTF-8');
 
 // Generate HTML receipt
 ?>
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Payment Receipt - <?php echo $payment['transaction_id']; ?></title>
+    <title>Payment Receipt - <?= $escape($payment['transaction_id']); ?></title>
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -113,15 +111,15 @@ header('Content-Disposition: attachment; filename="Payment_Receipt_' . $payment[
             <table>
                 <tr>
                     <th>Transaction ID</th>
-                    <td><?php echo $payment['transaction_id']; ?></td>
+                    <td><?= $escape($payment['transaction_id']); ?></td>
                 </tr>
                 <tr>
                     <th>Payment Date</th>
-                    <td><?php echo date('F j, Y', strtotime($payment['payment_date'])); ?></td>
+                    <td><?= $escape(date('F j, Y', strtotime($payment['payment_date']))); ?></td>
                 </tr>
                 <tr>
                     <th>Status</th>
-                    <td><?php echo ucfirst($payment['status']); ?></td>
+                    <td><?= $escape(ucfirst($payment['status'])); ?></td>
                 </tr>
             </table>
         </div>
@@ -131,15 +129,15 @@ header('Content-Disposition: attachment; filename="Payment_Receipt_' . $payment[
             <table>
                 <tr>
                     <th>Name</th>
-                    <td><?php echo $payment['full_name']; ?></td>
+                    <td><?= $escape($payment['full_name']); ?></td>
                 </tr>
                 <tr>
                     <th>Email</th>
-                    <td><?php echo $payment['email']; ?></td>
+                    <td><?= $escape($payment['email']); ?></td>
                 </tr>
                 <tr>
                     <th>Phone</th>
-                    <td><?php echo $payment['phone']; ?></td>
+                    <td><?= $escape($payment['phone']); ?></td>
                 </tr>
             </table>
         </div>
@@ -149,19 +147,19 @@ header('Content-Disposition: attachment; filename="Payment_Receipt_' . $payment[
             <table>
                 <tr>
                     <th>Booking Date</th>
-                    <td><?php echo date('F j, Y', strtotime($payment['booking_date'])); ?></td>
+                    <td><?= $escape(date('F j, Y', strtotime($payment['booking_date']))); ?></td>
                 </tr>
                 <tr>
                     <th>Event Date</th>
-                    <td><?php echo date('F j, Y', strtotime($payment['event_date'])); ?></td>
+                    <td><?= $escape(date('F j, Y', strtotime($payment['event_date']))); ?></td>
                 </tr>
                 <tr>
                     <th>Service</th>
-                    <td><?php echo $payment['service_name']; ?></td>
+                    <td><?= $escape($payment['service_name']); ?></td>
                 </tr>
                 <tr>
                     <th>Guest Count</th>
-                    <td><?php echo $payment['guest_count']; ?></td>
+                    <td><?= (int) $payment['guest_count']; ?></td>
                 </tr>
             </table>
         </div>
@@ -175,7 +173,9 @@ header('Content-Disposition: attachment; filename="Payment_Receipt_' . $payment[
                 </tr>
                 <tr>
                     <th>Payment Method</th>
-                    <td>Credit Card (****<?php echo $payment['card_last_four']; ?>)</td>
+                    <td><?= $escape(ucwords(str_replace('_', ' ', (string) $payment['payment_method']))); ?>
+                        <?php if (!empty($payment['card_last_four'])): ?> (****<?= $escape($payment['card_last_four']); ?>)<?php endif; ?>
+                    </td>
                 </tr>
             </table>
         </div>

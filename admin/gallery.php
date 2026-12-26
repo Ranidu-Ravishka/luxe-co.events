@@ -1,84 +1,87 @@
 <?php
-ob_start(); // Start output buffering
+ob_start();
 require_once 'includes/header.php';
+require_once __DIR__ . '/../includes/upload_helpers.php';
 
-// Handle file upload and gallery actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (isset($_POST['action'])) {
-        switch ($_POST['action']) {
-            case 'upload':
-                $title = $_POST['title'];
-                $description = $_POST['description'];
-                $category = $_POST['category'];
-                
-                // Handle file upload
-                if (isset($_FILES['image']) && $_FILES['image']['error'] === 0) {
-                    $allowed = ['jpg', 'jpeg', 'png', 'gif'];
-                    $filename = $_FILES['image']['name'];
-                    $filetype = pathinfo($filename, PATHINFO_EXTENSION);
-                    
-                    if (in_array(strtolower($filetype), $allowed)) {
-                        // Create uploads directory if it doesn't exist
-                        $upload_dir = '../uploads/gallery/';
-                        if (!file_exists($upload_dir)) {
-                            mkdir($upload_dir, 0777, true);
-                        }
-                        
-                        // Generate unique filename
-                        $new_filename = uniqid() . '.' . $filetype;
-                        $upload_path = $upload_dir . $new_filename;
-                        
-                        if (move_uploaded_file($_FILES['image']['tmp_name'], $upload_path)) {
-                            // Save to database
-                            $image_path = 'uploads/gallery/' . $new_filename;
-                            $stmt = $conn->prepare("INSERT INTO gallery (title, image, description, category) VALUES (?, ?, ?, ?)");
-                            $stmt->bind_param("ssss", $title, $image_path, $description, $category);
-                            $stmt->execute();
-                        }
-                    }
-                }
-                break;
-                
-            case 'delete':
-                $id = $_POST['photo_id'];
-                
-                // Get image path before deleting
-                $stmt = $conn->prepare("SELECT image FROM gallery WHERE id = ?");
-                $stmt->bind_param("i", $id);
-                $stmt->execute();
-                $result = $stmt->get_result();
-                if ($photo = $result->fetch_assoc()) {
-                    // Delete file
-                    $file_path = '../' . $photo['image'];
-                    if (file_exists($file_path)) {
-                        unlink($file_path);
-                    }
-                }
-                
-                // Delete from database
-                $stmt = $conn->prepare("DELETE FROM gallery WHERE id = ?");
-                $stmt->bind_param("i", $id);
-                $stmt->execute();
-                break;
-                
-            case 'update_status':
-                $id = $_POST['photo_id'];
-                $status = $_POST['status'];
-                
-                $stmt = $conn->prepare("UPDATE gallery SET status = ? WHERE id = ?");
-                $stmt->bind_param("si", $status, $id);
-                $stmt->execute();
-                break;
+    $action = (string) ($_POST['action'] ?? '');
+    $uploadedImagePath = null;
+    $recordSaved = false;
+    try {
+        if ($action === 'upload') {
+            $title = trim((string) ($_POST['title'] ?? ''));
+            $description = trim((string) ($_POST['description'] ?? ''));
+            $category = trim((string) ($_POST['category'] ?? ''));
+            if ($title === '' || strlen($title) > 255 || strlen($description) > 2000 || strlen($category) > 50) {
+                throw new DomainException('Please check the title, description, and category.');
+            }
+            $imagePath = store_admin_image_upload($_FILES['image'] ?? [], 'gallery');
+            if ($imagePath === null) {
+                throw new DomainException('Choose a JPEG, PNG, or WebP image under 8 MB.');
+            }
+            $uploadedImagePath = $imagePath;
+            $stmt = $conn->prepare('INSERT INTO gallery (title, image, description, category) VALUES (?, ?, ?, ?)');
+            $stmt->bind_param('ssss', $title, $imagePath, $description, $category);
+            $stmt->execute();
+            $stmt->close();
+            $recordSaved = true;
+            $_SESSION['message'] = 'Gallery image uploaded.';
+            $_SESSION['message_type'] = 'success';
+        } elseif ($action === 'delete') {
+            $id = filter_var($_POST['photo_id'] ?? null, FILTER_VALIDATE_INT);
+            if ($id === false || $id < 1) {
+                throw new DomainException('The gallery item was invalid.');
+            }
+            $stmt = $conn->prepare('SELECT image FROM gallery WHERE id = ?');
+            $stmt->bind_param('i', $id);
+            $stmt->execute();
+            $photo = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            if (!$photo) {
+                throw new DomainException('The gallery item could not be found.');
+            }
+            $delete = $conn->prepare('DELETE FROM gallery WHERE id = ?');
+            $delete->bind_param('i', $id);
+            $delete->execute();
+            $delete->close();
+            remove_managed_upload((string) $photo['image'], 'gallery');
+            $_SESSION['message'] = 'Gallery item deleted.';
+            $_SESSION['message_type'] = 'success';
+        } elseif ($action === 'update_status') {
+            $id = filter_var($_POST['photo_id'] ?? null, FILTER_VALIDATE_INT);
+            $status = (string) ($_POST['status'] ?? '');
+            if ($id === false || $id < 1 || !in_array($status, ['active', 'inactive'], true)) {
+                throw new DomainException('The gallery status update was invalid.');
+            }
+            $stmt = $conn->prepare('UPDATE gallery SET status = ? WHERE id = ?');
+            $stmt->bind_param('si', $status, $id);
+            $stmt->execute();
+            $stmt->close();
+            $_SESSION['message'] = 'Gallery status updated.';
+            $_SESSION['message_type'] = 'success';
+        } else {
+            throw new DomainException('The gallery action was not recognized.');
         }
-        
-        // Clean output buffer and redirect
-        ob_end_clean();
-        header("Location: gallery.php");
-        exit();
+    } catch (DomainException $e) {
+        if (!$recordSaved && $uploadedImagePath !== null) {
+            remove_managed_upload($uploadedImagePath, 'gallery');
+        }
+        $_SESSION['message'] = $e->getMessage();
+        $_SESSION['message_type'] = 'danger';
+    } catch (Throwable $e) {
+        if (!$recordSaved && $uploadedImagePath !== null) {
+            remove_managed_upload($uploadedImagePath, 'gallery');
+        }
+        error_log('Admin gallery operation failed: ' . $e->getMessage());
+        $_SESSION['message'] = 'The gallery change could not be completed.';
+        $_SESSION['message_type'] = 'danger';
     }
+
+    ob_end_clean();
+    header('Location: gallery.php');
+    exit();
 }
 
-// Get all photos
 $photos = $conn->query("SELECT * FROM gallery ORDER BY created_at DESC");
 ?>
 
@@ -89,6 +92,12 @@ $photos = $conn->query("SELECT * FROM gallery ORDER BY created_at DESC");
             <i class="fas fa-plus"></i> Upload Photo
         </button>
     </div>
+    <?php if (isset($_SESSION['message'])): ?>
+        <div class="alert alert-<?= htmlspecialchars($_SESSION['message_type'] ?? 'info', ENT_QUOTES, 'UTF-8'); ?>" role="status">
+            <?= htmlspecialchars((string) $_SESSION['message'], ENT_QUOTES, 'UTF-8'); ?>
+        </div>
+        <?php unset($_SESSION['message'], $_SESSION['message_type']); ?>
+    <?php endif; ?>
 
     <!-- Gallery Grid -->
     <div class="row">
@@ -160,7 +169,7 @@ $photos = $conn->query("SELECT * FROM gallery ORDER BY created_at DESC");
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Photo</label>
-                        <input type="file" name="image" class="form-control" accept="image/*" required>
+                        <input type="file" name="image" class="form-control" accept="image/jpeg,image/png,image/webp" required>
                     </div>
                 </div>
                 <div class="modal-footer">

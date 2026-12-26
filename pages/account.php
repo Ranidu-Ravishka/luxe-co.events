@@ -1,5 +1,4 @@
 <?php
-session_start();
 require_once '../includes/config.php';
 
 // Check if user is logged in
@@ -25,17 +24,23 @@ $planner_info = $planner_result->fetch_assoc();
 
 $stmt = $conn->prepare("SELECT id, full_name, email, phone, created_at, role, profile_image FROM users WHERE id = ?");
 if (!$stmt) {
-    die("Error preparing statement: " . $conn->error);
+    error_log('Account profile query preparation failed: ' . $conn->error);
+    http_response_code(500);
+    exit('We could not load your account right now.');
 }
 
 $stmt->bind_param("i", $user_id);
 if (!$stmt->execute()) {
-    die("Error executing statement: " . $stmt->error);
+    error_log('Account profile query execution failed: ' . $stmt->error);
+    http_response_code(500);
+    exit('We could not load your account right now.');
 }
 
 $result = $stmt->get_result();
 if (!$result) {
-    die("Error getting result: " . $stmt->error);
+    error_log('Account profile result retrieval failed: ' . $stmt->error);
+    http_response_code(500);
+    exit('We could not load your account right now.');
 }
 
 $user = $result->fetch_assoc();
@@ -43,28 +48,6 @@ if (!$user) {
     $_SESSION['error'] = "User not found. Please try logging in again.";
     header("Location: ../includes/login & registration.php");
     exit();
-}
-
-// Debug query to check service images
-$debug_query = "SELECT id, name, image FROM services WHERE id IN (
-    SELECT SUBSTRING_INDEX(SUBSTRING_INDEX(b.service_ids, ',', n.n), ',', -1) as service_id
-    FROM bookings b
-    CROSS JOIN (
-        SELECT a.N + b.N * 10 + 1 n
-        FROM (SELECT 0 AS N UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) a
-        CROSS JOIN (SELECT 0 AS N UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) b
-    ) n
-    WHERE n.n <= 1 + (LENGTH(b.service_ids) - LENGTH(REPLACE(b.service_ids, ',', '')))
-    AND b.user_id = ?
-)";
-
-$debug_stmt = $conn->prepare($debug_query);
-$debug_stmt->bind_param("i", $_SESSION['user_id']);
-$debug_stmt->execute();
-$debug_result = $debug_stmt->get_result();
-
-while ($service = $debug_result->fetch_assoc()) {
-    error_log("Service #{$service['id']} - Name: {$service['name']} - Image: {$service['image']}");
 }
 
 // Get user's bookings with error handling
@@ -92,9 +75,6 @@ $total_pending = 0;
 $has_pending = false;
 
 while ($booking = $bookings_result->fetch_assoc()) {
-    // Debug output for each booking's service images
-    error_log("Booking #{$booking['id']} - Service Images: " . print_r($booking['service_images'], true));
-    
     $all_bookings[] = $booking;
     if ($booking['status'] === 'pending') {
         $has_pending = true;
@@ -379,6 +359,14 @@ include '../includes/header.php';
     <!-- Account Section -->
     <section class="account-section">
         <div class="container">
+            <?php foreach (['success' => 'success', 'error' => 'danger'] as $flashKey => $flashClass): ?>
+                <?php if (isset($_SESSION[$flashKey])): ?>
+                    <div class="alert alert-<?= $flashClass; ?>" role="status">
+                        <?= htmlspecialchars((string) $_SESSION[$flashKey], ENT_QUOTES, 'UTF-8'); ?>
+                    </div>
+                    <?php unset($_SESSION[$flashKey]); ?>
+                <?php endif; ?>
+            <?php endforeach; ?>
             <div class="row">
                 <!-- Account Sidebar -->
                 <div class="col-lg-3 mb-4">
@@ -420,7 +408,7 @@ include '../includes/header.php';
                                                 if ($profile_image && file_exists("../uploads/profile_images/" . $profile_image)) {
                                                     $image_url = "../uploads/profile_images/" . $profile_image;
                                                 } else {
-                                                    $image_url = "https://ui-avatars.com/api/?name=" . urlencode($user['full_name']) . "&background=ff4081&color=fff&size=128";
+                                                    $image_url = "../assets/images/logo.png";
                                                 }
                                                 ?>
                                                 <img src="<?php echo htmlspecialchars($image_url); ?>" 
@@ -435,7 +423,7 @@ include '../includes/header.php';
                                                            name="profile_image" 
                                                            id="profile_image" 
                                                            class="d-none" 
-                                                           accept="image/jpeg,image/png,image/gif">
+                                                           accept="image/jpeg,image/png,image/webp">
                                                 </div>
                                             </div>
                                         </div>
@@ -508,40 +496,6 @@ include '../includes/header.php';
                                     }
                                 });
 
-                                document.getElementById('profileForm').addEventListener('submit', function(e) {
-                                    e.preventDefault();
-                                    
-                                    const btn = document.getElementById('updateProfileBtn');
-                                    btn.disabled = true;
-                                    btn.innerHTML = 'Updating...';
-                                    
-                                    const formData = new FormData(this);
-                                    
-                                    fetch('../includes/process_profile_update.php', {
-                                        method: 'POST',
-                                        body: formData
-                                    })
-                                    .then(response => response.text())
-                                    .then(html => {
-                                        const debugDiv = document.createElement('div');
-                                        debugDiv.innerHTML = html;
-                                        document.body.appendChild(debugDiv);
-                                        
-                                        if (html.includes('Profile updated successfully')) {
-                                            setTimeout(() => {
-                                                window.location.reload();
-                                            }, 3000);
-                                        }
-                                    })
-                                    .catch(error => {
-                                        console.error('Error:', error);
-                                        alert('An error occurred while updating your profile. Please try again.');
-                                    })
-                                    .finally(() => {
-                                        btn.disabled = false;
-                                        btn.innerHTML = 'Update Profile';
-                                    });
-                                });
                                 </script>
 
                                 <style>
@@ -875,39 +829,6 @@ document.querySelectorAll('.list-group-item').forEach(item => {
     });
 });
 
-// Update form submissions with improved loading states
-document.getElementById('profileForm').addEventListener('submit', function(e) {
-    e.preventDefault();
-    showLoading();
-    
-    const btn = document.getElementById('updateProfileBtn');
-    btn.disabled = true;
-    btn.innerHTML = 'Updating...';
-    
-    const formData = new FormData(this);
-    
-    fetch('../includes/process_profile_update.php', {
-        method: 'POST',
-        body: formData
-    })
-    .then(response => response.text())
-    .then(html => {
-        if (html.includes('Profile updated successfully')) {
-            setTimeout(() => {
-                window.location.reload();
-            }, 1000);
-        }
-    })
-    .catch(error => {
-        console.error('Error:', error);
-        alert('An error occurred while updating your profile. Please try again.');
-    })
-    .finally(() => {
-        hideLoading();
-        btn.disabled = false;
-        btn.innerHTML = 'Update Profile';
-    });
-});
 
 // Update password change form with improved loading states
 document.getElementById('passwordChangeForm').addEventListener('submit', function(e) {

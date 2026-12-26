@@ -1,8 +1,4 @@
 <?php
-// Enable error reporting for debugging
-error_reporting(E_ALL);
-ini_set('display_errors', 1);
-
 // Include configuration
 require_once '../includes/config.php';
 
@@ -76,7 +72,9 @@ try {
     }
 
 } catch (Exception $e) {
-    die("Database error: " . $e->getMessage());
+    error_log('Admin payment overview query failed: ' . $e->getMessage());
+    http_response_code(500);
+    exit('The payment overview could not be loaded.');
 }
 
 // Include header

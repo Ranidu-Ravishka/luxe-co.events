@@ -1,8 +1,8 @@
 <?php
 // Start output buffering at the very beginning
 ob_start();
-session_start();
 require_once 'includes/header.php';
+require_once __DIR__ . '/../includes/upload_helpers.php';
 
 // Handle form submissions
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -15,28 +15,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $name = $_POST['name'] ?? '';
                 $description = $_POST['description'] ?? '';
                 
-                // Handle image upload
-                $image_path = '';
-                if (isset($_FILES['image']) && $_FILES['image']['error'] === 0) {
-                    $allowed = ['jpg', 'jpeg', 'png', 'gif'];
-                    $filename = $_FILES['image']['name'];
-                    $filetype = pathinfo($filename, PATHINFO_EXTENSION);
-                    
-                    if (in_array(strtolower($filetype), $allowed)) {
-                        // Create uploads directory if it doesn't exist
-                        $upload_dir = '../uploads/categories/';
-                        if (!file_exists($upload_dir)) {
-                            mkdir($upload_dir, 0777, true);
-                        }
-                        
-                        // Generate unique filename
-                        $new_filename = uniqid() . '.' . $filetype;
-                        $upload_path = $upload_dir . $new_filename;
-                        
-                        if (move_uploaded_file($_FILES['image']['tmp_name'], $upload_path)) {
-                            $image_path = 'uploads/categories/' . $new_filename;
-                        }
-                    }
+                try {
+                    $image_path = store_admin_image_upload($_FILES['image'] ?? [], 'categories') ?? '';
+                } catch (RuntimeException $e) {
+                    $message = 'Please upload a JPEG, PNG, or WebP image under 8 MB.';
+                    break;
                 }
                 
                 $stmt = $conn->prepare("INSERT INTO service_categories (name, description, image) VALUES (?, ?, ?)");
@@ -45,56 +28,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $success = true;
                         $message = "Category added successfully!";
                     } else {
-                        $message = "Error adding category: " . $conn->error;
+                        $message = 'The category could not be added.';
                     }
                 }
                 break;
 
             case 'update':
-                $id = $_POST['id'] ?? 0;
+                $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT);
                 $name = $_POST['name'] ?? '';
                 $description = $_POST['description'] ?? '';
                 $status = $_POST['status'] ?? 'active';
-                
-                // Start with existing image path
-                $image_path = $_POST['existing_image'] ?? '';
-                
-                // Handle new image upload
-                if (isset($_FILES['image']) && $_FILES['image']['error'] === 0) {
-                    $allowed = ['jpg', 'jpeg', 'png', 'gif'];
-                    $filename = $_FILES['image']['name'];
-                    $filetype = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
-                    
-                    if (in_array($filetype, $allowed)) {
-                        // Create uploads directory if it doesn't exist
-                        $upload_dir = '../uploads/categories/';
-                        if (!file_exists($upload_dir)) {
-                            mkdir($upload_dir, 0777, true);
-                        }
-                        
-                        // Generate unique filename
-                        $new_filename = uniqid() . '.' . $filetype;
-                        $upload_path = $upload_dir . $new_filename;
-                        
-                        if (move_uploaded_file($_FILES['image']['tmp_name'], $upload_path)) {
-                            // Delete old image if exists
-                            if (!empty($_POST['existing_image'])) {
-                                $old_image_path = '../' . $_POST['existing_image'];
-                                if (file_exists($old_image_path)) {
-                                    unlink($old_image_path);
-                                }
-                            }
-                            $image_path = 'uploads/categories/' . $new_filename;
-                        } else {
-                            $success = false;
-                            $message = "Error uploading image. Please try again.";
-                            break;
-                        }
-                    } else {
-                        $success = false;
-                        $message = "Invalid file type. Allowed types: JPG, JPEG, PNG, GIF";
-                        break;
+                if ($id === false || $id < 1 || !in_array($status, ['active', 'inactive'], true)) {
+                    $success = false;
+                    $message = 'The category update was invalid.';
+                    break;
+                }
+                $existingStmt = $conn->prepare('SELECT image FROM service_categories WHERE id = ?');
+                $existingStmt->bind_param('i', $id);
+                $existingStmt->execute();
+                $existingCategory = $existingStmt->get_result()->fetch_assoc();
+                $existingStmt->close();
+                if (!$existingCategory) {
+                    $success = false;
+                    $message = 'The category could not be found.';
+                    break;
+                }
+                $image_path = (string) ($existingCategory['image'] ?? '');
+                try {
+                    $uploadedImage = store_admin_image_upload($_FILES['image'] ?? [], 'categories');
+                    if ($uploadedImage !== null) {
+                        $image_path = $uploadedImage;
                     }
+                } catch (RuntimeException $e) {
+                    $success = false;
+                    $message = 'Please upload a JPEG, PNG, or WebP image under 8 MB.';
+                    break;
                 }
                 
                 try {
@@ -106,16 +74,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $message = "Category updated successfully!";
                     } else {
                         $success = false;
-                        $message = "Error updating category: " . $conn->error;
+                        $message = 'The category could not be updated.';
                     }
                 } catch (Exception $e) {
                     $success = false;
-                    $message = "Database error: " . $e->getMessage();
+                    error_log('Admin category update failed: ' . $e->getMessage());
+                    $message = 'The category could not be updated.';
                 }
                 break;
 
             case 'delete':
-                $id = $_POST['id'] ?? 0;
+                $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT);
+                if ($id === false || $id < 1) {
+                    $message = 'The category selection was invalid.';
+                    break;
+                }
                 
                 try {
                     // First check if there are any services using this category
@@ -129,21 +102,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $success = false;
                         $message = "Cannot delete this category because it has " . $row['service_count'] . " service(s) associated with it. Please delete or reassign these services first.";
                     } else {
-                        // Get image path before deleting
                         $stmt = $conn->prepare("SELECT image FROM service_categories WHERE id = ?");
                         $stmt->bind_param("i", $id);
                         $stmt->execute();
                         $result = $stmt->get_result();
-                        
-                        if ($image_data = $result->fetch_assoc()) {
-                            // Delete image file if exists
-                            if (!empty($image_data['image'])) {
-                                $image_path = '../' . $image_data['image'];
-                                if (file_exists($image_path)) {
-                                    unlink($image_path);
-                                }
-                            }
-                        }
+                        $imageData = $result->fetch_assoc();
                         
                         // Delete the category
                         $stmt = $conn->prepare("DELETE FROM service_categories WHERE id = ?");
@@ -152,14 +115,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         if ($stmt->execute()) {
                             $success = true;
                             $message = "Category deleted successfully!";
+                            if ($imageData && !empty($imageData['image'])) {
+                                remove_managed_upload((string) $imageData['image'], 'categories');
+                            }
                         } else {
                             $success = false;
-                            $message = "Error deleting category: " . $conn->error;
+                            $message = 'The category could not be deleted.';
                         }
                     }
                 } catch (Exception $e) {
                     $success = false;
-                    $message = "Error: " . $e->getMessage();
+                    error_log('Admin category deletion failed: ' . $e->getMessage());
+                    $message = 'The category could not be deleted.';
                 }
                 break;
         }
@@ -178,7 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // Display message if exists
 if (isset($_SESSION['message'])) {
     echo '<div class="alert alert-' . $_SESSION['message_type'] . ' alert-dismissible fade show" role="alert">
-            ' . $_SESSION['message'] . '
+            ' . htmlspecialchars((string) $_SESSION['message'], ENT_QUOTES, 'UTF-8') . '
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
           </div>';
     unset($_SESSION['message']);
@@ -277,8 +244,8 @@ $categories = $conn->query("SELECT * FROM service_categories ORDER BY id DESC");
                     </div>
                     <div class="mb-3">
                         <label for="image" class="form-label">Category Image</label>
-                        <input type="file" class="form-control" id="image" name="image" accept="image/*">
-                        <small class="text-muted">Supported formats: JPG, JPEG, PNG, GIF</small>
+                        <input type="file" class="form-control" id="image" name="image" accept="image/jpeg,image/png,image/webp">
+                        <small class="text-muted">JPEG, PNG, or WebP; up to 8 MB.</small>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -324,8 +291,8 @@ $categories = $conn->query("SELECT * FROM service_categories ORDER BY id DESC");
                     </div>
                     <div class="mb-3">
                         <label for="edit_image" class="form-label">Update Image</label>
-                        <input type="file" class="form-control" id="edit_image" name="image" accept="image/*">
-                        <small class="text-muted">Leave empty to keep current image. Supported formats: JPG, JPEG, PNG, GIF</small>
+                        <input type="file" class="form-control" id="edit_image" name="image" accept="image/jpeg,image/png,image/webp">
+                        <small class="text-muted">Leave empty to keep current image. JPEG, PNG, or WebP; up to 8 MB.</small>
                     </div>
                 </div>
                 <div class="modal-footer">

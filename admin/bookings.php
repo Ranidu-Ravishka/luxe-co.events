@@ -1,19 +1,51 @@
 <?php
-// Enable error reporting
-error_reporting(E_ALL);
-ini_set('display_errors', 1);
+require_once '../includes/config.php';
+requireAdmin();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_csrf_token();
+    $bookingId = filter_var($_POST['booking_id'] ?? null, FILTER_VALIDATE_INT);
+    $status = (string) ($_POST['status'] ?? '');
+    if ($bookingId === false || $bookingId < 1 || !in_array($status, ['pending', 'confirmed', 'cancelled'], true)) {
+        $_SESSION['admin_error'] = 'The booking update was invalid.';
+    } else {
+        try {
+            if ($status === 'confirmed') {
+                $paymentCheck = $conn->prepare(
+                    "SELECT b.total_amount, COALESCE(SUM(
+                        CASE WHEN p.status = 'completed' THEN p.amount ELSE 0 END
+                    ), 0) AS paid_amount
+                     FROM bookings b
+                     LEFT JOIN payments p ON p.booking_id = b.id
+                     WHERE b.id = ?
+                     GROUP BY b.id"
+                );
+                $paymentCheck->bind_param('i', $bookingId);
+                $paymentCheck->execute();
+                $payment = $paymentCheck->get_result()->fetch_assoc();
+                $paymentCheck->close();
+                if (!$payment || (float) $payment['paid_amount'] < (float) $payment['total_amount']) {
+                    throw new DomainException('A booking can only be confirmed after its full payment is verified.');
+                }
+            }
+
+            $update = $conn->prepare('UPDATE bookings SET status = ? WHERE id = ?');
+            $update->bind_param('si', $status, $bookingId);
+            $update->execute();
+            $update->close();
+            $_SESSION['admin_success'] = 'Booking status updated.';
+        } catch (DomainException $e) {
+            $_SESSION['admin_error'] = $e->getMessage();
+        } catch (Throwable $e) {
+            error_log('Admin booking status update failed: ' . $e->getMessage());
+            $_SESSION['admin_error'] = 'The booking status could not be updated.';
+        }
+    }
+    header('Location: bookings.php');
+    exit();
+}
 
 require_once 'includes/header.php';
-
-// Handle booking status updates
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'update_status') {
-    $booking_id = $_POST['booking_id'] ?? 0;
-    $status = $_POST['status'] ?? 'pending';
-    
-    $stmt = $conn->prepare("UPDATE bookings SET status = ? WHERE id = ?");
-    $stmt->bind_param("si", $status, $booking_id);
-    $stmt->execute();
-}
 
 // Get all bookings with user details and services
 $query = "
@@ -34,11 +66,6 @@ $query = "
 
 $bookings = $conn->query($query);
 
-// Debug information
-if (!$bookings) {
-    echo '<div class="alert alert-danger">Query error: ' . $conn->error . '</div>';
-}
-
 // Check if there are any bookings
 if ($bookings && $bookings->num_rows === 0) {
     echo '<div class="alert alert-info">No bookings found in the database.</div>';
@@ -48,14 +75,15 @@ if ($bookings && $bookings->num_rows === 0) {
 
 <div class="container-fluid">
     <h2 class="mb-4">Manage Bookings</h2>
+    <?php foreach (['success' => 'admin_success', 'danger' => 'admin_error'] as $style => $key): ?>
+        <?php if (isset($_SESSION[$key])): ?>
+            <div class="alert alert-<?= $style; ?>" role="status">
+                <?= htmlspecialchars((string) $_SESSION[$key], ENT_QUOTES, 'UTF-8'); ?>
+            </div>
+            <?php unset($_SESSION[$key]); ?>
+        <?php endif; ?>
+    <?php endforeach; ?>
     
-    <!-- Debug information -->
-    <?php if ($bookings): ?>
-    <div class="alert alert-info">
-        Number of bookings found: <?php echo $bookings->num_rows; ?>
-    </div>
-    <?php endif; ?>
-
     <!-- Bookings Table -->
     <div class="card shadow mb-4">
         <div class="card-body">

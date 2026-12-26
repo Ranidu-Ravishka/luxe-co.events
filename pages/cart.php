@@ -1,5 +1,4 @@
 <?php
-session_start();
 require_once('../includes/config.php');
 
 // For AJAX requests, check login status differently
@@ -18,6 +17,7 @@ else if (!isset($_SESSION['user_id'])) {
 
 // Handle POST requests for cart operations
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_csrf_token();
     $response = ['success' => false, 'message' => ''];
     
     // Handle add to cart

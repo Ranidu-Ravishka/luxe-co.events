@@ -53,13 +53,6 @@ CREATE TABLE `admin_users` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
---
--- Dumping data for table `admin_users`
---
-
-INSERT INTO `admin_users` (`id`, `username`, `password`, `email`, `full_name`, `is_active`, `last_login`, `created_at`, `updated_at`) VALUES
-(1, 'admin', '$2y$10$qmuHvnh4QJ9VPiEpeDLfUOd41FPEzfsVbq3vKPllL3uHGwBdTsBLm', 'admin@wedding.com', 'System Administrator', 1, '2025-04-07 14:52:46', '2025-04-06 23:56:58', '2025-04-07 09:22:46');
-
 -- --------------------------------------------------------
 
 --
@@ -396,6 +389,25 @@ CREATE TABLE `todo_lists` (
   `status` enum('pending','completed') DEFAULT 'pending'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Session data shared across application instances.
+CREATE TABLE `app_sessions` (
+  `session_id` varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `session_data` mediumblob NOT NULL,
+  `expires_at` bigint unsigned NOT NULL,
+  PRIMARY KEY (`session_id`),
+  KEY `idx_app_sessions_expires_at` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Hashed identifiers only; raw usernames and email addresses are not stored.
+CREATE TABLE `auth_rate_limits` (
+  `identifier_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `attempts` smallint unsigned NOT NULL DEFAULT 0,
+  `window_started_at` datetime NOT NULL,
+  `locked_until` datetime DEFAULT NULL,
+  PRIMARY KEY (`identifier_hash`),
+  KEY `idx_auth_rate_limits_window` (`window_started_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- --------------------------------------------------------
 
 --
@@ -420,7 +432,6 @@ CREATE TABLE `users` (
 --
 
 INSERT INTO `users` (`id`, `username`, `password`, `email`, `full_name`, `phone`, `profile_image`, `role`, `created_at`, `updated_at`) VALUES
-(1, 'admin', '$2y$10$qmuHvnh4QJ9VPiEpeDLfUOd41FPEzfsVbq3vKPllL3uHGwBdTsBLm', 'admin@wedding.com', 'System Administrator', NULL, NULL, 'admin', '2025-04-06 23:56:58', '2025-04-06 23:56:58'),
 (2, 'visaldenuwan580', '$2y$10$0GzT61mzY8kaHc1WFeCYeO1Mddgiy2fQZguIZ/bQCDFhVJAnHhV5K', 'visalrajapaksha195@gmail.com', 'Visal Denuwan', '0779856452', 'profile_67f31e61d099e.png', 'user', '2025-04-07 00:00:02', '2025-04-07 00:38:02');
 
 -- --------------------------------------------------------

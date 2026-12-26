@@ -102,10 +102,13 @@
             </li>
 
             <li class="nav-item">
-                <a class="nav-link" href="logout.php">
-                    <i class="fas fa-fw fa-sign-out-alt"></i>
-                    <span>Logout</span>
-                </a>
+                <form method="post" action="logout.php">
+                    <?= csrf_field(); ?>
+                    <button class="nav-link sidebar-logout" type="submit">
+                        <i class="fas fa-fw fa-sign-out-alt"></i>
+                        <span>Logout</span>
+                    </button>
+                </form>
             </li>
         </ul>
     </div>
@@ -254,11 +257,18 @@
 
 @media (max-width: 768px) {
     .sidebar {
+        width: 250px !important;
         margin-left: -250px;
     }
     
     .sidebar.toggled {
+        width: 250px !important;
         margin-left: 0;
+    }
+
+    .sidebar.toggled .brand-name,
+    .sidebar.toggled .nav-item span {
+        display: inline;
     }
 }
 </style>

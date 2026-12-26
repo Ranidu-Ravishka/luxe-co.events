@@ -3,6 +3,8 @@
 require_once('../includes/config.php');
 
 // Include header
+$pageTitle = 'Wedding services | Luxe & Co. Events';
+$pageDescription = 'Explore wedding services and planning support from Luxe & Co. Events.';
 include_once('../includes/header.php');
 
 // Fetch active service categories with service count
@@ -14,9 +16,24 @@ $query = "SELECT sc.*, COUNT(s.id) as service_count
           ORDER BY sc.name ASC";
 $result = mysqli_query($conn, $query);
 
-// Check for query execution error
 if (!$result) {
-    die("Error fetching categories: " . mysqli_error($conn));
+    error_log('Service categories query failed: ' . mysqli_error($conn));
+    http_response_code(500);
+    exit('The service collection could not be loaded.');
+}
+$heroResult = $conn->query("SELECT image FROM gallery WHERE status = 'active' ORDER BY created_at DESC LIMIT 1");
+$heroImage = '';
+if ($heroResult && ($heroRow = $heroResult->fetch_assoc())) {
+    $path = ltrim(str_replace('\\', '/', (string) $heroRow['image']), '/');
+    if (
+        preg_match('#\Auploads/(?:gallery|services|categories)/[A-Za-z0-9._-]+\z#', $path)
+        && is_file(__DIR__ . '/../' . $path)
+    ) {
+        $heroImage = '../' . $path;
+    }
+}
+if ($heroImage === '' && is_file(__DIR__ . '/../uploads/gallery/68091229aca41.jpg')) {
+    $heroImage = '../uploads/gallery/68091229aca41.jpg';
 }
 ?>
 
@@ -34,7 +51,7 @@ if (!$result) {
 
 <!-- Hero Section with Parallax Effect -->
 <section class="hero-section">
-    <div class="hero-background" style="background-image: url('https://scontent.fcmb1-2.fna.fbcdn.net/v/t39.30808-6/482004699_1180115240139367_8861999244417115034_n.jpg?_nc_cat=106&ccb=1-7&_nc_sid=f727a1&_nc_ohc=TADdcOt7D78Q7kNvwFVpM-v&_nc_oc=AdnAGTG_K5Bw8J6OWTq64tpduhtIBycUqADmGk6JruUmfeI9UBriHRnNSYG82hAkJWU&_nc_zt=23&_nc_ht=scontent.fcmb1-2.fna&_nc_gid=wzT619-FGaidjO6wJyYRHw&oh=00_AfGkTUw3lW2S8eHnfxaGFVNOhh8cRV_5R6y6mxeJf3DMOw&oe=680F1053');"></div>
+    <div class="hero-background" <?php if ($heroImage !== ''): ?>style="background-image: url('<?= htmlspecialchars($heroImage, ENT_QUOTES, 'UTF-8'); ?>')"<?php endif; ?>></div>
     <div class="hero-overlay"></div>
     <div class="hero-content">
         <div class="container">
@@ -58,25 +75,38 @@ if (!$result) {
         </div>
         
         <div class="services-grid">
+            <?php if (mysqli_num_rows($result) > 0): ?>
             <?php while ($category = mysqli_fetch_assoc($result)): ?>
                 <div class="service-card">
                     <div class="card-image">
-                        <?php 
-                        $image_path = !empty($category['image']) ? 
-                            (strpos($category['image'], 'http') === 0 ? $category['image'] : '../' . $category['image']) : 
-                            'https://images.unsplash.com/photo-1519225421980-715cb0215aed?ixlib=rb-4.0.3';
+                        <?php
+                        $imagePath = '';
+                        $storedImage = ltrim(str_replace('\\', '/', (string) ($category['image'] ?? '')), '/');
+                        if (
+                            preg_match('#\Auploads/categories/[A-Za-z0-9._-]+\z#', $storedImage)
+                            && is_file(__DIR__ . '/../' . $storedImage)
+                        ) {
+                            $imagePath = '../' . $storedImage;
+                        }
                         ?>
-                        <img src="<?php echo htmlspecialchars($image_path); ?>" 
-                             alt="<?php echo htmlspecialchars($category['name']); ?>" 
-                             loading="lazy">
+                        <?php if ($imagePath !== ''): ?>
+                            <img src="<?= htmlspecialchars($imagePath, ENT_QUOTES, 'UTF-8'); ?>"
+                                 alt="<?= htmlspecialchars($category['name'], ENT_QUOTES, 'UTF-8'); ?>"
+                                 loading="lazy" decoding="async">
+                        <?php else: ?>
+                            <div class="service-image-placeholder" aria-hidden="true"></div>
+                        <?php endif; ?>
                         <div class="image-overlay"></div>
                     </div>
                     <div class="card-content">
-                        <h3 class="card-title"><?php echo htmlspecialchars($category['name']); ?></h3>
-                        <p class="card-description"><?php echo htmlspecialchars($category['description']); ?></p>
+                        <h3 class="card-title"><?= htmlspecialchars($category['name'], ENT_QUOTES, 'UTF-8'); ?></h3>
+                        <?php if (trim((string) ($category['description'] ?? '')) !== ''): ?>
+                            <p class="card-description"><?= htmlspecialchars($category['description'], ENT_QUOTES, 'UTF-8'); ?></p>
+                        <?php endif; ?>
                         <div class="card-footer">
-                            <span class="service-count"><?php echo $category['service_count']; ?> services</span>
-                            <a href="category-services.php?id=<?php echo $category['id']; ?>" 
+                            <?php $serviceCount = (int) $category['service_count']; ?>
+                            <span class="service-count"><?= $serviceCount . ' ' . ($serviceCount === 1 ? 'service' : 'services'); ?></span>
+                            <a href="category-services.php?id=<?= (int) $category['id']; ?>"
                                class="card-button">
                                Explore
                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
@@ -87,6 +117,9 @@ if (!$result) {
                     </div>
                 </div>
             <?php endwhile; ?>
+            <?php else: ?>
+                <p class="services-empty" role="status">No service collections are available yet.</p>
+            <?php endif; ?>
         </div>
     </div>
 </section>
@@ -355,6 +388,19 @@ if (!$result) {
     height: 100%;
     object-fit: cover;
     transition: var(--transition);
+}
+
+.card-image .service-image-placeholder {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+}
+
+.services-empty {
+    grid-column: 1 / -1;
+    padding: 2rem;
+    color: var(--muted-color);
+    text-align: center;
 }
 
 .service-card:hover .card-image img {

@@ -1,6 +1,6 @@
 <?php
-// Start session first before including any files
-session_start();
+$pageTitle = 'Wedding planning, beautifully your own | Luxe & Co. Events';
+$pageDescription = 'Explore wedding services, share your plans, and manage bookings with Luxe & Co. Events.';
 
 // Include header
 include_once('../includes/header.php');
@@ -20,6 +20,54 @@ $testimonials_result = mysqli_query($conn, $testimonials_query);
 // Fetch active gallery items
 $gallery_query = "SELECT * FROM gallery WHERE status = 'active' ORDER BY created_at DESC LIMIT 9";
 $gallery_result = mysqli_query($conn, $gallery_query);
+$hero_gallery_result = $conn->query(
+    "SELECT image FROM gallery WHERE status = 'active' ORDER BY created_at DESC LIMIT 12"
+);
+$resolve_public_image = static function ($image): string {
+    if (!is_string($image) || $image === '') {
+        return '';
+    }
+    if (filter_var($image, FILTER_VALIDATE_URL)) {
+        $scheme = strtolower((string) parse_url($image, PHP_URL_SCHEME));
+        return $scheme === 'https' ? $image : '';
+    }
+    $path = ltrim(str_replace('\\', '/', $image), '/');
+    if (
+        preg_match('#\Auploads/(?:gallery|services|categories|profile_images)/[A-Za-z0-9._-]+\z#', $path)
+        && is_file(__DIR__ . '/../' . $path)
+    ) {
+        return '../' . $path;
+    }
+    return '';
+};
+$hero_images = [];
+while ($hero_gallery_result && ($hero_gallery_item = $hero_gallery_result->fetch_assoc())) {
+    $resolvedImage = $resolve_public_image($hero_gallery_item['image'] ?? '');
+    if ($resolvedImage !== '') {
+        $hero_images[] = $resolvedImage;
+        if (count($hero_images) === 2) {
+            break;
+        }
+    }
+}
+$hero_image = $hero_images[0] ?? $resolve_public_image('uploads/gallery/68091229aca41.jpg');
+$about_image = $hero_images[1] ?? $resolve_public_image('uploads/gallery/680911d2b2ed7.jpg');
+
+$gallery_items = [];
+$gallery_categories = [];
+while ($gallery_result && ($gallery_item = mysqli_fetch_assoc($gallery_result))) {
+    $gallery_image = $resolve_public_image($gallery_item['image'] ?? '');
+    if ($gallery_image === '') {
+        continue;
+    }
+    $gallery_item['resolved_image'] = $gallery_image;
+    $gallery_items[] = $gallery_item;
+    $category = trim((string) ($gallery_item['category'] ?? ''));
+    if ($category !== '') {
+        $gallery_categories[$category] = $category;
+    }
+}
+ksort($gallery_categories, SORT_NATURAL | SORT_FLAG_CASE);
 
 // Fetch active service categories
 $categories_query = "SELECT sc.*, COUNT(s.id) as service_count 
@@ -31,28 +79,19 @@ $categories_query = "SELECT sc.*, COUNT(s.id) as service_count
 $categories_result = mysqli_query($conn, $categories_query);
 ?>
 
-<!-- Loading Animation -->
-<div class="loading-screen">
-    <div class="loading-content">
-        <div class="loading-logo">
-            <span class="logo-text">Luxe & Co.Events</span>
-            <div class="logo-dot"></div>
-        </div>
-        <div class="loading-bar">
-            <div class="loading-progress"></div>
-        </div>
-    </div>
-</div>
-
 <!-- Hero Section -->
-<section class="hero" style='background-image: url("https://scontent.fcmb1-2.fna.fbcdn.net/v/t39.30808-6/476235814_1160440062106885_4567546642157712743_n.jpg?_nc_cat=102&ccb=1-7&_nc_sid=f727a1&_nc_ohc=AJ4aUrEewigQ7kNvwGzGp6c&_nc_oc=AdnrjV76Qcmb-4PKASkcREkV9gzcMiD6i3ezNUUGZnr9QrusGCxYsYbURmYmjKG_Bks&_nc_zt=23&_nc_ht=scontent.fcmb1-2.fna&_nc_gid=Vfx17-qgTOJ1HX1j1ENMZw&oh=00_AfEd4GmX5xnayVzk9JEOEumtHQzXbiVx5e3lrwGzaeBB5Q&oe=680EC178");'>
+<section class="hero editorial-hero">
+    <?php if ($hero_image !== ''): ?>
+        <img class="editorial-hero__image" src="<?= htmlspecialchars($hero_image, ENT_QUOTES, 'UTF-8'); ?>" alt="" fetchpriority="high" decoding="async">
+    <?php endif; ?>
     <div class="container">
         <div class="hero-content">
-            <h1 class="hero-title animate-on-scroll">Your Dream Wedding Starts Here</h1>
-            <p class="hero-subtitle animate-on-scroll">Let us create the perfect day that reflects your love story</p>
-            <div class="d-flex justify-content-center gap-3 animate-on-scroll">
-                <a href="#" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#bridalInfoModal">Start Planning Your Wedding</a>
-                <a href="#services" class="btn btn-outline-light">Explore Services</a>
+            <p class="hero-kicker">Luxe &amp; Co. Events</p>
+            <h1 class="hero-title">A celebration, beautifully your own.</h1>
+            <p class="hero-subtitle">Thoughtful wedding planning and considered details for the day you will remember.</p>
+            <div class="d-flex justify-content-center gap-3">
+                <a href="#services" class="btn btn-primary">Explore our services</a>
+                <a href="#bridalInfoModal" class="btn btn-outline-light" data-bs-toggle="modal" data-bs-target="#bridalInfoModal">Begin your journey</a>
             </div>
         </div>
     </div>
@@ -63,15 +102,17 @@ $categories_result = mysqli_query($conn, $categories_query);
     <div class="container">
         <div class="row align-items-center">
             <div class="col-lg-6 mb-4 mb-lg-0">
-                <img src="https://scontent.fcmb1-2.fna.fbcdn.net/v/t39.30808-6/481700084_1180115956805962_3947798038514654053_n.jpg?_nc_cat=107&ccb=1-7&_nc_sid=f727a1&_nc_ohc=Q_FDX9Y2Uk4Q7kNvwEvqCe9&_nc_oc=AdmsRSkPSHuEamh3OqXiQalsioecoR1JgT82dvgxFzbXAOmS8HSQ-lwcJy9G1o6H16M&_nc_zt=23&_nc_ht=scontent.fcmb1-2.fna&_nc_gid=1buD5ioz2qWdMoyznHuFJQ&oh=00_AfGP8_Q-Zg-6gvx6yk66SWCAtlq7NewSQLq27BZ3DildHQ&oe=680EB0AF" alt="About Luxe & Co. Events" class="img-fluid rounded shadow animate-on-scroll">
+                <?php if ($about_image !== ''): ?>
+                    <img src="<?= htmlspecialchars($about_image, ENT_QUOTES, 'UTF-8'); ?>" alt="Wedding celebration from the Luxe & Co. Events gallery" class="img-fluid animate-on-scroll" loading="lazy" decoding="async">
+                <?php endif; ?>
             </div>
             <div class="col-lg-6">
                 <h2 class="about-title animate-on-scroll">Welcome to <span class="text-pink">Luxe & Co. Events</span></h2>
                 <p class="about-subtitle animate-on-scroll">Creating Unforgettable Wedding Experiences</p>
-                <p class="animate-on-scroll">At Luxe & Co. Events, we believe that your wedding day should be as unique as your love story. With our passion for perfection and attention to detail, we transform your vision into a seamless celebration that reflects your personal style and love.</p>
-                <p class="animate-on-scroll">Our team of experienced wedding planners works tirelessly to ensure that every aspect of your special day is meticulously planned and flawlessly executed, allowing you to relax and enjoy every moment.</p>
+                <p class="animate-on-scroll">Every celebration begins with a point of view: the people, places, and details that make it yours. Luxe &amp; Co. Events brings the planning journey and service discovery together in one considered experience.</p>
+                <p class="animate-on-scroll">Explore the services, shape your wedding plan, and keep the important details close as your day takes form.</p>
                 <div class="mt-4 animate-on-scroll">
-                    <a href="#" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#bridalInfoModal">Let's Plan Your Wedding</a>
+                    <a href="#bridalInfoModal" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#bridalInfoModal">Let's Plan Your Wedding</a>
                 </div>
             </div>
         </div>
@@ -93,13 +134,15 @@ $categories_result = mysqli_query($conn, $categories_query);
                         <div class="service-card text-center">
                             <div class="service-image-container mb-3">
                                 <?php 
-                                $image_path = !empty($category['image']) ? 
-                                    (strpos($category['image'], 'http') === 0 ? $category['image'] : '../' . $category['image']) : 
-                                    'https://images.unsplash.com/photo-1519225421980-715cb0215aed?ixlib=rb-4.0.3';
+                                $image_path = $resolve_public_image($category['image'] ?? '');
                                 ?>
-                                <img src="<?php echo htmlspecialchars($image_path); ?>" 
-                                     alt="<?php echo htmlspecialchars($category['name']); ?>" 
-                                     class="img-fluid rounded">
+                                <?php if ($image_path !== ''): ?>
+                                    <img src="<?= htmlspecialchars($image_path, ENT_QUOTES, 'UTF-8'); ?>"
+                                         alt="<?= htmlspecialchars($category['name'], ENT_QUOTES, 'UTF-8'); ?>"
+                                         class="img-fluid" loading="lazy" decoding="async">
+                                <?php else: ?>
+                                    <div class="service-image-placeholder" aria-hidden="true"></div>
+                                <?php endif; ?>
                             </div>
                             <div class="service-icon mb-3">
                                 <?php
@@ -135,6 +178,32 @@ $categories_result = mysqli_query($conn, $categories_query);
     </div>
 </section>
 
+<section id="approach" class="planning-process">
+    <div class="container">
+        <div class="planning-process__intro">
+            <p class="eyebrow">The planning journey</p>
+            <h2 class="section-title">A little more clarity, at every step.</h2>
+        </div>
+        <div class="planning-process__steps">
+            <article>
+                <span>01</span>
+                <h3>Explore</h3>
+                <p>Browse the services and categories available in the Luxe &amp; Co. collection.</p>
+            </article>
+            <article>
+                <span>02</span>
+                <h3>Shape your plan</h3>
+                <p>Share your wedding details and preferences through the planning inquiry.</p>
+            </article>
+            <article>
+                <span>03</span>
+                <h3>Keep it together</h3>
+                <p>Sign in to review your plans, bookings, and payment history in one place.</p>
+            </article>
+        </div>
+    </div>
+</section>
+
 <!-- Testimonials Section -->
 <section id="testimonials" class="testimonials-section py-5">
     <div class="container">
@@ -150,22 +219,25 @@ $categories_result = mysqli_query($conn, $categories_query);
                         <div class="testimonial-card h-100">
                             <div class="testimonial-header">
                                 <?php 
-                                $profile_image = '';
-                                if (!empty($testimonial['profile_image'])) {
-                                    $profile_image = strpos($testimonial['profile_image'], 'http') === 0 ? 
-                                        $testimonial['profile_image'] : 
-                                        '../uploads/profile_images/' . $testimonial['profile_image'];
-                                } else {
-                                    // Use a more professional default avatar
-                                    $gender = rand(0, 1) ? 'men' : 'women';
-                                    $profile_image = "https://randomuser.me/api/portraits/{$gender}/" . rand(1, 99) . ".jpg";
+                                $profile_image = $resolve_public_image($testimonial['profile_image'] ?? '');
+                                if ($profile_image === '' && !empty($testimonial['profile_image'])) {
+                                    $profile_filename = basename((string) $testimonial['profile_image']);
+                                    if ($profile_filename === (string) $testimonial['profile_image']
+                                        && preg_match('/\A[A-Za-z0-9._-]+\z/', $profile_filename)
+                                        && is_file(__DIR__ . '/../uploads/profile_images/' . $profile_filename)) {
+                                        $profile_image = '../uploads/profile_images/' . rawurlencode($profile_filename);
+                                    }
                                 }
+                                $testimonial_initial = strtoupper(substr((string) ($testimonial['full_name'] ?? ''), 0, 1));
                                 ?>
                                 <div class="avatar-wrapper">
-                                    <img src="<?php echo htmlspecialchars($profile_image); ?>" 
-                                         alt="<?php echo htmlspecialchars($testimonial['full_name']); ?>" 
-                                         class="profile-avatar"
-                                         onerror="this.src='../assets/images/default-avatar.png'">
+                                    <?php if ($profile_image !== ''): ?>
+                                        <img src="<?= htmlspecialchars($profile_image, ENT_QUOTES, 'UTF-8'); ?>"
+                                             alt="<?= htmlspecialchars($testimonial['full_name'], ENT_QUOTES, 'UTF-8'); ?>"
+                                             class="profile-avatar" loading="lazy" decoding="async">
+                                    <?php else: ?>
+                                        <span class="profile-initials" aria-hidden="true"><?= htmlspecialchars($testimonial_initial, ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php endif; ?>
                                 </div>
                                 <div class="testimonial-info">
                                     <h5 class="testimonial-author mb-0"><?php echo htmlspecialchars($testimonial['full_name']); ?></h5>
@@ -338,6 +410,7 @@ $categories_result = mysqli_query($conn, $categories_query);
                             <?php endif; ?>
 
                             <form action="process_testimonial.php" method="POST">
+                                <?= csrf_field(); ?>
                                 <div class="mb-3">
                                     <label for="testimonial_content" class="form-label">Your Testimonial</label>
                                     <textarea class="form-control" id="testimonial_content" name="content" rows="4" required 
@@ -366,7 +439,7 @@ $categories_result = mysqli_query($conn, $categories_query);
             </div>
         <?php else: ?>
             <div class="text-center mt-4">
-                <p>Want to share your experience? <a href="login.php">Login</a> to submit a testimonial.</p>
+                <p>Want to share your experience? <a href="<?= htmlspecialchars(site_url('includes/login & registration.php'), ENT_QUOTES, 'UTF-8'); ?>">Sign in</a> to submit a testimonial.</p>
             </div>
         <?php endif; ?>
     </div>
@@ -380,14 +453,26 @@ $categories_result = mysqli_query($conn, $categories_query);
             <p class="animate-on-scroll">Browse through our collection of beautiful wedding moments</p>
         </div>
         
-        <div class="row g-4">
-            <?php if ($gallery_result && mysqli_num_rows($gallery_result) > 0): ?>
-                <?php while ($gallery_item = mysqli_fetch_assoc($gallery_result)): ?>
-                    <div class="col-md-4 animate-on-scroll">
+        <?php if ($gallery_categories !== []): ?>
+            <div class="gallery-filters" role="group" aria-label="Filter gallery by category">
+                <button class="gallery-filter is-active" type="button" data-gallery-filter="all" aria-pressed="true">All</button>
+                <?php foreach ($gallery_categories as $gallery_category): ?>
+                    <button class="gallery-filter" type="button" data-gallery-filter="<?= htmlspecialchars($gallery_category, ENT_QUOTES, 'UTF-8'); ?>" aria-pressed="false">
+                        <?= htmlspecialchars($gallery_category, ENT_QUOTES, 'UTF-8'); ?>
+                    </button>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+        <div class="row g-4" id="galleryGrid">
+            <?php if ($gallery_items !== []): ?>
+                <?php foreach ($gallery_items as $gallery_item): ?>
+                    <div class="col-md-4 animate-on-scroll gallery-entry" data-gallery-category="<?= htmlspecialchars($gallery_item['category'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                         <div class="gallery-item">
-                            <img src="../<?php echo htmlspecialchars($gallery_item['image']); ?>" 
-                                 alt="<?php echo htmlspecialchars($gallery_item['title']); ?>" 
-                                 class="img-fluid rounded">
+                            <button type="button" class="gallery-open" data-gallery-image="<?= htmlspecialchars($gallery_item['resolved_image'], ENT_QUOTES, 'UTF-8'); ?>" data-gallery-title="<?= htmlspecialchars($gallery_item['title'], ENT_QUOTES, 'UTF-8'); ?>" data-gallery-description="<?= htmlspecialchars($gallery_item['description'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                                <img src="<?= htmlspecialchars($gallery_item['resolved_image'], ENT_QUOTES, 'UTF-8'); ?>"
+                                     alt="<?= htmlspecialchars($gallery_item['title'], ENT_QUOTES, 'UTF-8'); ?>"
+                                     class="img-fluid" loading="lazy" decoding="async">
+                            </button>
                             <div class="gallery-overlay">
                                 <h5><?php echo htmlspecialchars($gallery_item['title']); ?></h5>
                                 <?php if ($gallery_item['description']): ?>
@@ -396,13 +481,34 @@ $categories_result = mysqli_query($conn, $categories_query);
                             </div>
                         </div>
                     </div>
-                <?php endwhile; ?>
+                <?php endforeach; ?>
             <?php else: ?>
                 <div class="col-12 text-center">No gallery items available at the moment.</div>
             <?php endif; ?>
         </div>
     </div>
 </section>
+
+<section class="journey-cta">
+    <div class="container">
+        <p class="eyebrow">Your next chapter</p>
+        <h2>Begin with the details that matter to you.</h2>
+        <a class="btn btn-primary" href="#bridalInfoModal" data-bs-toggle="modal" data-bs-target="#bridalInfoModal">Start your planning inquiry</a>
+    </div>
+</section>
+
+<dialog class="gallery-lightbox" id="galleryLightbox" aria-label="Wedding gallery image">
+    <div class="gallery-lightbox__toolbar">
+        <button type="button" data-lightbox-prev aria-label="Previous image">Previous</button>
+        <button type="button" data-lightbox-close aria-label="Close gallery">Close</button>
+        <button type="button" data-lightbox-next aria-label="Next image">Next</button>
+    </div>
+    <img data-lightbox-image alt="">
+    <div class="gallery-lightbox__caption">
+        <h2 data-lightbox-title></h2>
+        <p data-lightbox-description></p>
+    </div>
+</dialog>
 
 <!-- Back to Top Button -->
 <button id="backToTopBtn" class="back-to-top-btn">
@@ -446,11 +552,6 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 </script>
-
-<?php
-// Include footer
-include_once('../includes/footer.php');
-?>
 
 <style>
 /* General Section Padding */
@@ -733,6 +834,58 @@ include_once('../includes/footer.php');
 }
 </style>
 <script>
+const galleryButtons = [...document.querySelectorAll('.gallery-open')];
+const galleryDialog = document.getElementById('galleryLightbox');
+let activeGalleryIndex = 0;
+
+function showGalleryImage(index) {
+    if (!galleryButtons.length || !galleryDialog) return;
+    activeGalleryIndex = (index + galleryButtons.length) % galleryButtons.length;
+    const selected = galleryButtons[activeGalleryIndex];
+    const image = galleryDialog.querySelector('[data-lightbox-image]');
+    image.src = selected.dataset.galleryImage;
+    image.alt = selected.dataset.galleryTitle || '';
+    galleryDialog.querySelector('[data-lightbox-title]').textContent = selected.dataset.galleryTitle || '';
+    galleryDialog.querySelector('[data-lightbox-description]').textContent = selected.dataset.galleryDescription || '';
+}
+
+galleryButtons.forEach((button, index) => {
+    button.addEventListener('click', () => {
+        showGalleryImage(index);
+        galleryDialog.showModal();
+    });
+});
+
+document.querySelector('[data-lightbox-close]')?.addEventListener('click', () => galleryDialog?.close());
+document.querySelector('[data-lightbox-prev]')?.addEventListener('click', () => showGalleryImage(activeGalleryIndex - 1));
+document.querySelector('[data-lightbox-next]')?.addEventListener('click', () => showGalleryImage(activeGalleryIndex + 1));
+galleryDialog?.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        showGalleryImage(activeGalleryIndex - 1);
+    } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        showGalleryImage(activeGalleryIndex + 1);
+    }
+});
+galleryDialog?.addEventListener('click', (event) => {
+    if (event.target === galleryDialog) galleryDialog.close();
+});
+
+document.querySelectorAll('[data-gallery-filter]').forEach((filterButton) => {
+    filterButton.addEventListener('click', () => {
+        const category = filterButton.dataset.galleryFilter;
+        document.querySelectorAll('[data-gallery-filter]').forEach((button) => {
+            const isActive = button === filterButton;
+            button.classList.toggle('is-active', isActive);
+            button.setAttribute('aria-pressed', String(isActive));
+        });
+        document.querySelectorAll('.gallery-entry').forEach((entry) => {
+            entry.hidden = category !== 'all' && entry.dataset.galleryCategory !== category;
+        });
+    });
+});
+
 // Back to Top Button
 const backToTopBtn = document.getElementById('backToTopBtn');
 backToTopBtn.addEventListener('click', () => {
@@ -749,3 +902,4 @@ window.addEventListener('scroll', () => {
     }
 });
 </script>
+<?php include_once('../includes/footer.php'); ?>

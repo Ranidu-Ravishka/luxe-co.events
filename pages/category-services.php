@@ -1,9 +1,8 @@
 <?php
-session_start();
 require_once('../includes/config.php');
-include_once('../includes/header.php');
 
-$category_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+$categoryId = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+$category_id = is_int($categoryId) && $categoryId > 0 ? $categoryId : 0;
 
 // Fetch category details
 $category_query = "SELECT * FROM service_categories WHERE id = ? AND status = 'active'";
@@ -12,38 +11,54 @@ $stmt->bind_param("i", $category_id);
 $stmt->execute();
 $category_result = $stmt->get_result();
 $category = $category_result->fetch_assoc();
+$stmt->close();
 
 if (!$category) {
-    header("Location: services.php");
+    http_response_code(404);
+    $pageTitle = 'Collection not found | Luxe & Co. Events';
+    $pageDescription = 'The requested service collection is not available.';
+    include_once('../includes/header.php');
+    echo '<section class="container py-5"><h1>Collection not found</h1><p>This collection is not available.</p><a href="services.php">Browse services</a></section>';
+    include_once('../includes/footer.php');
     exit();
 }
-?>
 
-<!-- Modern Loading Animation -->
-<div class="preloader">
-    <div class="preloader-inner">
-        <div class="preloader-logo">
-            <svg class="preloader-spinner" viewBox="0 0 50 50">
-                <circle class="path" cx="25" cy="25" r="20" fill="none" stroke-width="4"></circle>
-            </svg>
-            <span class="brand-name">Luxe & Co.Events</span>
-        </div>
-    </div>
-</div>
+$resolveUploadImage = static function ($image, string $folder): string {
+    if (!in_array($folder, ['gallery', 'categories', 'services'], true) || !is_string($image)) {
+        return '';
+    }
+    $path = ltrim(str_replace('\\', '/', $image), '/');
+    if (
+        preg_match('#\Auploads/' . preg_quote($folder, '#') . '/[A-Za-z0-9._-]+\z#', $path)
+        && is_file(__DIR__ . '/../' . $path)
+    ) {
+        return '../' . $path;
+    }
+    return '';
+};
+
+$categoryHeroImage = $resolveUploadImage($category['image'] ?? '', 'categories');
+if ($categoryHeroImage === '' && is_file(__DIR__ . '/../uploads/gallery/68091229aca41.jpg')) {
+    $categoryHeroImage = '../uploads/gallery/68091229aca41.jpg';
+}
+$pageTitle = $category['name'] . ' services | Luxe & Co. Events';
+$pageDescription = trim((string) ($category['description'] ?? '')) !== ''
+    ? (string) $category['description']
+    : 'Explore services in the ' . $category['name'] . ' collection.';
+include_once('../includes/header.php');
+?>
 
 <!-- Hero Section with Parallax -->
 <section class="category-hero">
-    <div class="hero-background" style="background-image: url('<?php 
-        echo !empty($category['image']) ? 
-            (strpos($category['image'], 'http') === 0 ? $category['image'] : '../' . $category['image']) : 
-            'https://images.unsplash.com/photo-1519225421980-715cb0215aed?ixlib=rb-4.0.3'; 
-    ?>');"></div>
+    <div class="hero-background" <?php if ($categoryHeroImage !== ''): ?>style="background-image: url('<?= htmlspecialchars($categoryHeroImage, ENT_QUOTES, 'UTF-8'); ?>')"<?php endif; ?>></div>
     <div class="hero-overlay"></div>
     <div class="hero-content">
         <div class="container">
             <div class="hero-text">
                 <h1 class="hero-title animate-on-scroll"><?php echo htmlspecialchars($category['name']); ?></h1>
-                <p class="hero-subtitle animate-on-scroll"><?php echo htmlspecialchars($category['description'] ?? 'Discover our premium ' . $category['name'] . ' services tailored for your special day.'); ?></p>
+                <?php if (trim((string) ($category['description'] ?? '')) !== ''): ?>
+                    <p class="hero-subtitle animate-on-scroll"><?= htmlspecialchars($category['description'], ENT_QUOTES, 'UTF-8'); ?></p>
+                <?php endif; ?>
                 <div class="hero-actions animate-on-scroll">
                     <a href="services.php" class="hero-back-btn">
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
@@ -75,28 +90,30 @@ if (!$category) {
 
             if ($services_result->num_rows > 0) {
                 while ($service = $services_result->fetch_assoc()) {
-                    $image_path = !empty($service['image']) ? 
-                        (strpos($service['image'], 'http') === 0 ? $service['image'] : '../' . $service['image']) : 
-                        'https://images.unsplash.com/photo-1519225421980-715cb0215aed?ixlib=rb-4.0.3';
+                    $image_path = $resolveUploadImage($service['image'] ?? '', 'services');
                     ?>
                     <div class="service-card animate-on-scroll">
                         <div class="card-image">
-                            <img src="<?php echo htmlspecialchars($image_path); ?>" 
-                                 alt="<?php echo htmlspecialchars($service['name']); ?>" 
-                                 loading="lazy">
+                            <?php if ($image_path !== ''): ?>
+                                <img src="<?= htmlspecialchars($image_path, ENT_QUOTES, 'UTF-8'); ?>"
+                                     alt="<?= htmlspecialchars($service['name'], ENT_QUOTES, 'UTF-8'); ?>"
+                                     loading="lazy" decoding="async">
+                            <?php else: ?>
+                                <div class="service-image-placeholder" aria-hidden="true"></div>
+                            <?php endif; ?>
                             <div class="image-overlay"></div>
-                            <div class="price-badge">$<?php echo number_format($service['price'], 2); ?></div>
+                            <div class="price-badge">$<?= number_format((float) $service['price'], 2); ?></div>
                         </div>
                         <div class="card-content">
-                            <h3 class="card-title"><?php echo htmlspecialchars($service['name']); ?></h3>
-                            <p class="card-description"><?php echo htmlspecialchars($service['description']); ?></p>
+                            <h3 class="card-title"><?= htmlspecialchars($service['name'], ENT_QUOTES, 'UTF-8'); ?></h3>
+                            <?php if (trim((string) ($service['description'] ?? '')) !== ''): ?>
+                                <p class="card-description"><?= htmlspecialchars($service['description'], ENT_QUOTES, 'UTF-8'); ?></p>
+                            <?php endif; ?>
                             <div class="card-actions">
-                                <button onclick="showServiceDetails(<?php echo $service['id']; ?>)" 
-                                        class="btn-details">
+                                <button type="button" class="btn-details" data-service-id="<?= (int) $service['id']; ?>">
                                     View Details
                                 </button>
-                                <button onclick="addToCart(<?php echo $service['id']; ?>)" 
-                                        class="btn-add-to-cart">
+                                <button type="button" class="btn-add-to-cart" data-add-to-cart="<?= (int) $service['id']; ?>">
                                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
                                         <path d="M0 1.5A.5.5 0 0 1 .5 1H2a.5.5 0 0 1 .485.379L2.89 3H14.5a.5.5 0 0 1 .491.592l-1.5 8A.5.5 0 0 1 13 12H4a.5.5 0 0 1-.491-.408L2.01 3.607 1.61 2H.5a.5.5 0 0 1-.5-.5zM3.102 4l1.313 7h8.17l1.313-7H3.102zM5 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-7 1a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm7 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2z"/>
                                     </svg>
@@ -116,24 +133,21 @@ if (!$category) {
 </section>
 
 <!-- Service Details Modal -->
-<div class="modal fade" id="serviceDetailsModal" tabindex="-1" aria-hidden="true">
+<div class="modal fade" id="serviceDetailsModal" tabindex="-1" aria-labelledby="modalServiceName" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content">
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             <div class="modal-body">
                 <div class="modal-grid">
                     <div class="modal-image-container">
-                        <img id="modalServiceImage" src="" alt="" class="modal-image">
+                        <img id="modalServiceImage" alt="" class="modal-image" hidden>
                     </div>
                     <div class="modal-content-container">
                         <h3 id="modalServiceName" class="modal-title"></h3>
                         <div class="modal-price" id="modalServicePrice"></div>
                         <p id="modalServiceDescription" class="modal-description"></p>
-                        <div class="modal-features">
-                            <h4>Service Features</h4>
-                            <ul id="modalServiceFeatures"></ul>
-                        </div>
-                        <button id="addToCartBtn" class="modal-add-to-cart">
+                        <a id="modalServiceDetailsLink" class="btn btn-outline-primary mb-3">View full details</a>
+                        <button type="button" id="addToCartBtn" class="modal-add-to-cart">
                             Add to Cart
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
                                 <path d="M0 1.5A.5.5 0 0 1 .5 1H2a.5.5 0 0 1 .485.379L2.89 3H14.5a.5.5 0 0 1 .491.592l-1.5 8A.5.5 0 0 1 13 12H4a.5.5 0 0 1-.491-.408L2.01 3.607 1.61 2H.5a.5.5 0 0 1-.5-.5zM3.102 4l1.313 7h8.17l1.313-7H3.102zM5 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-7 1a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm7 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2z"/>
@@ -733,147 +747,119 @@ if (!$category) {
 <!-- JavaScript -->
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    // Hide preloader when page loads
-    window.addEventListener('load', function() {
-        const preloader = document.querySelector('.preloader');
-        preloader.style.opacity = '0';
-        setTimeout(() => {
-            preloader.style.display = 'none';
-        }, 500);
-    });
-    
-    // Scroll animation for service cards
     const cards = document.querySelectorAll('.service-card');
-    const observer = new IntersectionObserver((entries) => {
-        entries.forEach((entry, index) => {
-            if (entry.isIntersecting) {
-                setTimeout(() => {
+    if ('IntersectionObserver' in window) {
+        const observer = new IntersectionObserver((entries, currentObserver) => {
+            entries.forEach((entry) => {
+                if (entry.isIntersecting) {
                     entry.target.classList.add('visible');
-                }, index * 100);
-            }
-        });
-    }, { threshold: 0.1 });
-    
-    cards.forEach(card => {
-        observer.observe(card);
+                    currentObserver.unobserve(entry.target);
+                }
+            });
+        }, { threshold: 0.1 });
+        cards.forEach((card) => observer.observe(card));
+    } else {
+        cards.forEach((card) => card.classList.add('visible'));
+    }
+
+    document.querySelectorAll('[data-service-id]').forEach((button) => {
+        button.addEventListener('click', () => showServiceDetails(Number(button.dataset.serviceId)));
     });
-    
-    // Parallax effect for hero background
-    window.addEventListener('scroll', function() {
-        const scrollPosition = window.pageYOffset;
-        const heroBackground = document.querySelector('.hero-background');
-        heroBackground.style.transform = 'scale(' + (1 + scrollPosition * 0.0005) + ')';
+
+    document.querySelectorAll('[data-add-to-cart]').forEach((button) => {
+        button.addEventListener('click', () => addToCart(Number(button.dataset.addToCart)));
     });
 });
 
-let currentServiceId = null;
+async function showServiceDetails(serviceId) {
+    if (!Number.isInteger(serviceId) || serviceId < 1) {
+        showToast('This service could not be opened.', 'error');
+        return;
+    }
 
-function showServiceDetails(serviceId) {
-    currentServiceId = serviceId;
-    
-    fetch(`get_service_details.php?id=${serviceId}`)
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                const service = data.service;
-                
-                // Update modal content
-                document.getElementById('modalServiceImage').src = service.image;
-                document.getElementById('modalServiceName').textContent = service.name;
-                document.getElementById('modalServiceDescription').textContent = service.description;
-                document.getElementById('modalServicePrice').textContent = `$${parseFloat(service.price).toFixed(2)}`;
-                
-                // Update features
-                const featuresList = document.getElementById('modalServiceFeatures');
-                featuresList.innerHTML = '';
-                if (service.features) {
-                    service.features.split('\n').forEach(feature => {
-                        if (feature.trim()) {
-                            featuresList.innerHTML += `<li>${feature.trim()}</li>`;
-                        }
-                    });
-                }
-                
-                // Update Add to Cart button
-                const addToCartBtn = document.getElementById('addToCartBtn');
-                addToCartBtn.onclick = function() {
-                    addToCart(serviceId);
-                };
-                
-                // Show modal
-                const modal = new bootstrap.Modal(document.getElementById('serviceDetailsModal'));
-                modal.show();
-            } else {
-                showToast('Failed to load service details', 'error');
-            }
-        })
-        .catch(error => {
-            console.error('Error:', error);
-            showToast('Failed to load service details', 'error');
+    try {
+        const response = await fetch(`get_service_details.php?id=${encodeURIComponent(serviceId)}`, {
+            headers: { Accept: 'application/json' }
         });
+        if (!response.ok) {
+            throw new Error('Service request failed.');
+        }
+        const data = await response.json();
+        if (!data.success || !data.service) {
+            showToast(data.message || 'This service is no longer available.', 'error');
+            return;
+        }
+
+        const service = data.service;
+        const image = document.getElementById('modalServiceImage');
+        image.alt = service.name || '';
+        image.hidden = !service.image;
+        if (service.image) {
+            image.src = service.image;
+        } else {
+            image.removeAttribute('src');
+        }
+
+        document.getElementById('modalServiceName').textContent = service.name || '';
+        document.getElementById('modalServiceDescription').textContent = service.description || '';
+        document.getElementById('modalServicePrice').textContent = `$${Number(service.price).toFixed(2)}`;
+        document.getElementById('modalServiceDetailsLink').href = `service-details.php?id=${encodeURIComponent(serviceId)}`;
+        document.getElementById('addToCartBtn').onclick = () => addToCart(serviceId);
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('serviceDetailsModal')).show();
+    } catch {
+        showToast('We could not load this service. Please try again.', 'error');
+    }
 }
 
 
-function addToCart(serviceId) {
-    console.log('Adding service to cart:', serviceId);
-    fetch('../pages/cart.php', {  // Updated path to be relative to the root
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'X-Requested-With': 'XMLHttpRequest'
-        },
-        body: `action=add&service_id=${serviceId}`
-    })
-    .then(response => {
-        console.log('Response status:', response.status);
-        if (!response.ok) {
-            throw new Error('Network response was not ok');
+async function addToCart(serviceId) {
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
+    if (!Number.isInteger(serviceId) || serviceId < 1 || !csrfToken) {
+        showToast('We could not add this service to your cart.', 'error');
+        return;
+    }
+
+    try {
+        const response = await fetch('cart.php', {
+            method: 'POST',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-Token': csrfToken
+            },
+            body: new URLSearchParams({ action: 'add', service_id: String(serviceId) })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            showToast(data.message || 'We could not add this service to your cart.', 'error');
+            return;
         }
-        return response.json();
-    })
-    .then(data => {
-        console.log('Response data:', data);
-        if (data.success) {
-            // Show success message
-            alert(data.message);
-            // Close modal if it exists
-            const modal = document.getElementById('serviceDetailsModal');
-            if (modal) {
-                const bsModal = bootstrap.Modal.getInstance(modal);
-                if (bsModal) bsModal.hide();
-            }
-        } else {
-            // Show error message with more details
-            alert(data.message || 'Failed to add service to cart');
-        }
-    })
-    .catch(error => {
-        console.error('Error details:', error);
-        alert('Failed to add service to cart. Please make sure you are logged in.');
-    });
+
+        showToast(data.message || 'Service added to cart.', 'success');
+        bootstrap.Modal.getInstance(document.getElementById('serviceDetailsModal'))?.hide();
+    } catch {
+        showToast('We could not add this service to your cart. Please try again.', 'error');
+    }
 }
 
 function showToast(message, type) {
-    // Create toast element
     const toast = document.createElement('div');
     toast.className = `toast-notification ${type}`;
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
     toast.textContent = message;
-    
-    // Add to body
     document.body.appendChild(toast);
-    
-    // Show toast
     setTimeout(() => {
         toast.classList.add('show');
-    }, 10);
-    
-    // Hide after 3 seconds
+    }, 0);
     setTimeout(() => {
         toast.classList.remove('show');
         setTimeout(() => {
-            document.body.removeChild(toast);
-        }, 300);
-    }, 3000);
+            toast.remove();
+        }, 180);
+    }, 3200);
 }
 </script>
 

@@ -6,9 +6,11 @@ require_once __DIR__ . '/config.php';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, minimum-scale=1.0, viewport-fit=cover">
-    <title>Luxe & Co. Events - Wedding Planning</title>
+    <title><?= htmlspecialchars($pageTitle ?? 'Luxe & Co. Events | Wedding Planning', ENT_QUOTES, 'UTF-8'); ?></title>
     <meta name="theme-color" content="#171714">
-    <meta name="description" content="Luxury wedding planning and events by Luxe & Co. Events.">
+    <meta name="description" content="<?= htmlspecialchars($pageDescription ?? 'Thoughtful wedding planning and considered event services from Luxe & Co. Events.', ENT_QUOTES, 'UTF-8'); ?>">
+    <meta name="csrf-token" content="<?= htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+    <link rel="icon" type="image/png" href="<?= htmlspecialchars(site_url('assets/images/logo.png'), ENT_QUOTES, 'UTF-8'); ?>">
     <!-- Bootstrap CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Font Awesome -->
@@ -394,6 +396,7 @@ require_once __DIR__ . '/config.php';
             align-items: center;
         }
     </style>
+    <link rel="stylesheet" href="<?= htmlspecialchars(site_url('assets/css/brand-refresh.css'), ENT_QUOTES, 'UTF-8'); ?>">
 </head>
 <body>
     <!-- Add smooth scrolling script -->
@@ -424,7 +427,7 @@ require_once __DIR__ . '/config.php';
     <?php if (isset($_SESSION['success'])): ?>
         <div class="alert alert-success alert-dismissible fade show position-fixed top-0 end-0 m-3" role="alert" style="z-index: 1050;">
             <?php 
-            echo $_SESSION['success'];
+            echo htmlspecialchars((string) $_SESSION['success'], ENT_QUOTES, 'UTF-8');
             unset($_SESSION['success']);
             ?>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -434,7 +437,7 @@ require_once __DIR__ . '/config.php';
     <?php if (isset($_SESSION['error'])): ?>
         <div class="alert alert-danger alert-dismissible fade show position-fixed top-0 end-0 m-3" role="alert" style="z-index: 1050;">
             <?php 
-            echo $_SESSION['error'];
+            echo htmlspecialchars((string) $_SESSION['error'], ENT_QUOTES, 'UTF-8');
             unset($_SESSION['error']);
             ?>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -464,16 +467,16 @@ require_once __DIR__ . '/config.php';
                             <li><hr class="dropdown-divider"></li>
                             <?php
                             require_once(__DIR__ . '/../includes/config.php');
-                            // Fetch active service categories
-                            $query = "SELECT id, name FROM service_categories WHERE status = 'active' ORDER BY name ASC";
-                            $stmt = $conn->prepare($query);
-                            $stmt->execute();
-                            $result = $stmt->get_result();
+                            $navigationCategoryStatement = $conn->prepare(
+                                "SELECT id, name FROM service_categories WHERE status = 'active' ORDER BY name ASC"
+                            );
+                            $navigationCategoryStatement->execute();
+                            $navigationCategoryResult = $navigationCategoryStatement->get_result();
                             
-                            while ($category = $result->fetch_assoc()) {
-                                echo '<li><a class="dropdown-item" href="' . site_url('pages/category-services.php?id=' . (int) $category['id']) . '">' . htmlspecialchars($category['name']) . '</a></li>';
+                            while ($navigationCategory = $navigationCategoryResult->fetch_assoc()) {
+                                echo '<li><a class="dropdown-item" href="' . site_url('pages/category-services.php?id=' . (int) $navigationCategory['id']) . '">' . htmlspecialchars($navigationCategory['name'], ENT_QUOTES, 'UTF-8') . '</a></li>';
                             }
-                            $stmt->close();
+                            $navigationCategoryStatement->close();
                             ?>
                         </ul>
                     </li>
@@ -528,10 +531,13 @@ require_once __DIR__ . '/config.php';
                             </li>
                             <li><hr class="dropdown-divider"></li>
                             <li>
-                                <a class="dropdown-item d-flex align-items-center text-danger" href="<?= site_url('pages/logout.php'); ?>">
-                                    <i class="fas fa-sign-out-alt me-2"></i>
-                                    <span>Logout</span>
-                                </a>
+                                <form method="post" action="<?= htmlspecialchars(site_url('pages/logout.php'), ENT_QUOTES, 'UTF-8'); ?>">
+                                    <?= csrf_field(); ?>
+                                    <button class="dropdown-item d-flex align-items-center text-danger" type="submit">
+                                        <i class="fas fa-sign-out-alt me-2"></i>
+                                        <span>Logout</span>
+                                    </button>
+                                </form>
                             </li>
                         </ul>
                     </li>
@@ -555,6 +561,7 @@ require_once __DIR__ . '/config.php';
                 </div>
                 <div class="modal-body">
                     <form id="bridalInfoForm" class="needs-validation" novalidate action="<?= site_url('includes/process_planning.php'); ?>" method="POST" enctype="multipart/form-data">
+                        <?= csrf_field(); ?>
                         <!-- Progress Bar -->
                         <div class="progress mb-4" style="height: 5px;">
                             <div class="progress-bar bg-pink" role="progressbar" style="width: 0%;" id="formProgress"></div>
@@ -653,38 +660,6 @@ require_once __DIR__ . '/config.php';
     </div>
 
     <script>
-    // Function to add item to cart
-    function addToCart(item) {
-        const cartIcon = document.getElementById('cartIcon');
-        const cartBadge = document.getElementById('cartBadge');
-        
-        // Add shake animation
-        cartIcon.classList.add('shake');
-        setTimeout(() => {
-            cartIcon.classList.remove('shake');
-        }, 820);
-        
-        // Update cart badge
-        let currentCount = parseInt(cartBadge.textContent);
-        cartBadge.textContent = currentCount + 1;
-        cartBadge.style.display = 'flex';
-        
-        // Store cart data in localStorage
-        let cartItems = JSON.parse(localStorage.getItem('cartItems')) || [];
-        cartItems.push(item);
-        localStorage.setItem('cartItems', JSON.stringify(cartItems));
-    }
-
-    // Initialize cart badge on page load
-    document.addEventListener('DOMContentLoaded', function() {
-        const cartItems = JSON.parse(localStorage.getItem('cartItems')) || [];
-        const cartBadge = document.getElementById('cartBadge');
-        if (cartItems.length > 0) {
-            cartBadge.textContent = cartItems.length;
-            cartBadge.style.display = 'flex';
-        }
-    });
-
     document.addEventListener('DOMContentLoaded', function() {
         const form = document.getElementById('bridalInfoForm');
         const steps = document.querySelectorAll('.form-step');

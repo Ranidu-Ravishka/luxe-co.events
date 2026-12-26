@@ -1,12 +1,5 @@
 <?php
-// Start session if not already started
-if (session_status() == PHP_SESSION_NONE) {
-    session_start();
-}
-
-// Enable error reporting
-error_reporting(E_ALL);
-ini_set('display_errors', 1);
+require_once __DIR__ . '/config.php';
 
 // Get login data from session if it exists
 $loginEmail = isset($_SESSION['login_email']) ? $_SESSION['login_email'] : '';
@@ -23,40 +16,12 @@ unset($_SESSION['login_errors']);
 unset($_SESSION['registration_data']);
 unset($_SESSION['registration_errors']);
 unset($_SESSION['registration_success']);
+$initialAuthTab = !empty($registrationErrors) || !empty($registrationSuccess) ? 'register' : 'login';
+$pageTitle = 'Sign in or register | Luxe & Co. Events';
+$pageDescription = 'Sign in or create an account to manage your wedding planning journey.';
+include_once __DIR__ . '/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login & Registration - Wedding Planning System</title>
-    <!-- Bootstrap CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <!-- Google Fonts -->
-    <link href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,100;0,300;0,400;0,700;0,900;1,100;1,300;1,400;1,700;1,900&family=Lora:ital,wght@0,400..700;1,400..700&display=swap" rel="stylesheet">
-    <!-- Font Awesome -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <!-- Custom CSS -->
-    <link rel="stylesheet" href="../assets/css/style.css">
-</head>
-<body>
-    <!-- Loading Animation -->
-    <div class="loading-screen">
-        <div class="loading-content">
-            <div class="loading-logo">
-                <span class="logo-text">Luxe & Co.Events</span>
-                <div class="logo-dot"></div>
-            </div>
-            <div class="loading-bar">
-                <div class="loading-progress"></div>
-            </div>
-        </div>
-    </div>
-
-    <?php include_once('header.php'); ?>
-
-    <!-- Main Content -->
-    <main class="auth-page">
+    <section class="auth-page">
         <!-- Background Pattern -->
         <div class="auth-background">
             <div class="pattern-overlay"></div>
@@ -71,14 +36,15 @@ unset($_SESSION['registration_success']);
                 <p class="auth-subtitle">Sign in to continue to your account</p>
             </div>
             
-            <div class="auth-tabs">
-                <div class="auth-tab active" data-tab="login">Login</div>
-                <div class="auth-tab" data-tab="register">Register</div>
+            <div class="auth-tabs" role="tablist" aria-label="Account access">
+                <button type="button" class="auth-tab <?= $initialAuthTab === 'login' ? 'active' : ''; ?>" id="login-tab" role="tab" aria-selected="<?= $initialAuthTab === 'login' ? 'true' : 'false'; ?>" aria-controls="login-section" data-tab="login" <?= $initialAuthTab === 'login' ? '' : 'tabindex="-1"'; ?>>Sign in</button>
+                <button type="button" class="auth-tab <?= $initialAuthTab === 'register' ? 'active' : ''; ?>" id="register-tab" role="tab" aria-selected="<?= $initialAuthTab === 'register' ? 'true' : 'false'; ?>" aria-controls="register-section" data-tab="register" <?= $initialAuthTab === 'register' ? '' : 'tabindex="-1"'; ?>>Create account</button>
             </div>
 
             <!-- Login Form -->
-            <div class="form-section active" id="login-section">
+            <div class="form-section <?= $initialAuthTab === 'login' ? 'active' : ''; ?>" id="login-section" role="tabpanel" aria-labelledby="login-tab" <?= $initialAuthTab === 'login' ? '' : 'hidden'; ?>>
                 <form class="auth-form" id="login-form" action="process_login.php" method="POST">
+                    <?= csrf_field(); ?>
                     <!-- Login Error Messages -->
                     <?php if (!empty($loginErrors)): ?>
                     <div class="alert alert-danger">
@@ -98,14 +64,10 @@ unset($_SESSION['registration_success']);
                         <div class="input-group">
                             <span class="input-group-text"><i class="fas fa-lock"></i></span>
                             <input type="password" class="form-control" id="login-password" name="password" placeholder="Enter your password" required>
-                            <button type="button" class="btn btn-outline-secondary password-toggle">
+                            <button type="button" class="btn btn-outline-secondary password-toggle" aria-label="Show password">
                                 <i class="fas fa-eye"></i>
                             </button>
                         </div>
-                    </div>
-                    <div class="form-check mb-3">
-                        <input type="checkbox" class="form-check-input" id="remember-me" name="remember">
-                        <label class="form-check-label" for="remember-me">Remember me</label>
                     </div>
                     <button type="submit" class="btn btn-auth w-100">
                         <span class="btn-text">Login</span>
@@ -113,14 +75,14 @@ unset($_SESSION['registration_success']);
                     </button>
                     
                     <div class="form-footer">
-                        <a href="#" class="forgot-password">Forgot Password?</a>
                     </div>
                 </form>
             </div>
 
             <!-- Registration Form -->
-            <div class="form-section" id="register-section">
+            <div class="form-section <?= $initialAuthTab === 'register' ? 'active' : ''; ?>" id="register-section" role="tabpanel" aria-labelledby="register-tab" <?= $initialAuthTab === 'register' ? '' : 'hidden'; ?>>
                 <form class="auth-form" id="register-form" action="process_registration.php" method="POST">
+                    <?= csrf_field(); ?>
                     <!-- Registration Success Message -->
                     <?php if (!empty($registrationSuccess)): ?>
                     <div class="alert alert-success">
@@ -158,8 +120,8 @@ unset($_SESSION['registration_success']);
                         <label for="register-password" class="form-label">Password</label>
                         <div class="input-group">
                             <span class="input-group-text"><i class="fas fa-lock"></i></span>
-                            <input type="password" class="form-control" id="register-password" name="password" placeholder="Create a password" required minlength="6">
-                            <button type="button" class="btn btn-outline-secondary password-toggle">
+                            <input type="password" class="form-control" id="register-password" name="password" placeholder="Create a password" required minlength="8" maxlength="72">
+                            <button type="button" class="btn btn-outline-secondary password-toggle" aria-label="Show password">
                                 <i class="fas fa-eye"></i>
                             </button>
                         </div>
@@ -170,8 +132,8 @@ unset($_SESSION['registration_success']);
                         <label for="confirm-password" class="form-label">Confirm Password</label>
                         <div class="input-group">
                             <span class="input-group-text"><i class="fas fa-lock"></i></span>
-                            <input type="password" class="form-control" id="confirm-password" name="confirm_password" placeholder="Confirm your password" required minlength="6">
-                            <button type="button" class="btn btn-outline-secondary password-toggle">
+                            <input type="password" class="form-control" id="confirm-password" name="confirm_password" placeholder="Confirm your password" required minlength="8" maxlength="72">
+                            <button type="button" class="btn btn-outline-secondary password-toggle" aria-label="Show password">
                                 <i class="fas fa-eye"></i>
                             </button>
                         </div>
@@ -181,7 +143,7 @@ unset($_SESSION['registration_success']);
                     <div class="form-check mb-3">
                         <input type="checkbox" class="form-check-input" id="terms" name="agree_terms" required>
                         <label class="form-check-label" for="terms">
-                            I agree to the <a href="#" class="terms-link">Terms & Conditions</a>
+                            I agree to the Terms &amp; Conditions
                         </label>
                     </div>
 
@@ -197,79 +159,6 @@ unset($_SESSION['registration_success']);
                 </form>
             </div>
         </div>
-    </main>
-
-    <?php include_once('footer.php'); ?>
-
-    <!-- Bootstrap JS -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <!-- Custom JS -->
-    <script src="../assets/js/main.js"></script>
-
-    <script>
-    document.getElementById('register-form').addEventListener('submit', function(e) {
-        e.preventDefault();
-        
-        // Show loading state
-        const submitBtn = this.querySelector('button[type="submit"]');
-        submitBtn.disabled = true;
-        submitBtn.querySelector('.btn-text').style.display = 'none';
-        submitBtn.querySelector('.btn-loader').style.display = 'inline-block';
-        
-        // Submit the form
-        this.submit();
-    });
-
-    // Password visibility toggle
-    document.querySelectorAll('.password-toggle').forEach(button => {
-        button.addEventListener('click', function() {
-            const input = this.previousElementSibling;
-            const icon = this.querySelector('i');
-            
-            if (input.type === 'password') {
-                input.type = 'text';
-                icon.classList.remove('fa-eye');
-                icon.classList.add('fa-eye-slash');
-            } else {
-                input.type = 'password';
-                icon.classList.remove('fa-eye-slash');
-                icon.classList.add('fa-eye');
-            }
-        });
-    });
-
-    // Handle tab switching
-    document.querySelectorAll('.auth-tab').forEach(tab => {
-        tab.addEventListener('click', function() {
-            // Remove active class from all tabs
-            document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'));
-            // Add active class to clicked tab
-            this.classList.add('active');
-            
-            // Hide all form sections
-            document.querySelectorAll('.form-section').forEach(section => {
-                section.classList.remove('active');
-            });
-            
-            // Show the selected form section
-            const targetSection = document.getElementById(this.dataset.tab + '-section');
-            if (targetSection) {
-                targetSection.classList.add('active');
-            }
-        });
-    });
-
-    // Handle tab switching from links
-    document.querySelectorAll('.switch-tab').forEach(link => {
-        link.addEventListener('click', function(e) {
-            e.preventDefault();
-            const tab = document.querySelector(`.auth-tab[data-tab="${this.dataset.tab}"]`);
-            if (tab) {
-                tab.click();
-            }
-        });
-    });
-    </script>
-</body>
-</html>
+    </section>
+<?php include_once __DIR__ . '/footer.php'; ?>
  

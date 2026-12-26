@@ -1,101 +1,145 @@
 <?php
-require_once 'config.php';
-session_start();
+require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/upload_helpers.php';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    // Check if user is logged in
-    if (!isset($_SESSION['user_id'])) {
-        $_SESSION['error'] = "Please log in to submit your wedding plan.";
-        header("Location: " . site_url('includes/login & registration.php'));
-        exit();
-    }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    header('Allow: POST');
+    exit('Method not allowed.');
+}
+require_csrf_token();
 
-    $user_id = $_SESSION['user_id'];
-    $bride_name = $_POST['brideName'];
-    $groom_name = $_POST['groomName'];
-    $bride_age = $_POST['brideAge'];
-    $groom_age = $_POST['groomAge'];
-    $wedding_date = $_POST['weddingDate'];
-    $venue_preference = $_POST['venuePreference'];
-    $guest_count = $_POST['guestCount'];
-    $guest_considerations = $_POST['guestConsiderations'];
-    $budget_range = $_POST['budgetRange'];
-    $additional_notes = $_POST['additionalNotes'];
-
-    // Handle guest list file upload
-    $guest_list_file = '';
-    if (isset($_FILES['guestList']) && $_FILES['guestList']['error'] === UPLOAD_ERR_OK) {
-        $upload_dir = __DIR__ . '/../uploads/guest_lists/';
-        if (!file_exists($upload_dir)) {
-            mkdir($upload_dir, 0777, true);
-        }
-
-        $file_extension = strtolower(pathinfo($_FILES['guestList']['name'], PATHINFO_EXTENSION));
-        $allowed_extensions = ['xlsx', 'xls', 'csv'];
-
-        if (in_array($file_extension, $allowed_extensions)) {
-            $unique_filename = uniqid() . '.' . $file_extension;
-            $target_file = $upload_dir . $unique_filename;
-
-            if (move_uploaded_file($_FILES['guestList']['tmp_name'], $target_file)) {
-                $guest_list_file = 'uploads/guest_lists/' . $unique_filename;
-            }
-        }
-    }
-
-    // Handle invitation files upload
-    $invitation_files = [];
-    if (isset($_FILES['invitationFiles'])) {
-        $upload_dir = __DIR__ . '/../uploads/invitations/';
-        if (!file_exists($upload_dir)) {
-            mkdir($upload_dir, 0777, true);
-        }
-
-        foreach ($_FILES['invitationFiles']['tmp_name'] as $key => $tmp_name) {
-            if ($_FILES['invitationFiles']['error'][$key] === UPLOAD_ERR_OK) {
-                $file_extension = strtolower(pathinfo($_FILES['invitationFiles']['name'][$key], PATHINFO_EXTENSION));
-                $allowed_extensions = ['jpg', 'jpeg', 'png', 'pdf'];
-
-                if (in_array($file_extension, $allowed_extensions)) {
-                    $unique_filename = uniqid() . '.' . $file_extension;
-                    $target_file = $upload_dir . $unique_filename;
-
-                    if (move_uploaded_file($tmp_name, $target_file)) {
-                        $invitation_files[] = 'uploads/invitations/' . $unique_filename;
-                    }
-                }
-            }
-        }
-    }
-
-    $invitation_files_json = json_encode($invitation_files);
-
-    // Insert data into database
-    $sql = "INSERT INTO wedding_plans (user_id, bride_name, groom_name, bride_age, groom_age, wedding_date, 
-            venue_preference, guest_count, guest_list_file, guest_considerations, budget_range, 
-            invitation_files, additional_notes) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param("issiissssssss", 
-        $user_id, $bride_name, $groom_name, $bride_age, $groom_age, $wedding_date,
-        $venue_preference, $guest_count, $guest_list_file, $guest_considerations, 
-        $budget_range, $invitation_files_json, $additional_notes
-    );
-
-    if ($stmt->execute()) {
-        $_SESSION['success'] = "Your wedding plan has been submitted successfully! We'll contact you soon to discuss the details.";
-        // Close the modal
-        $_SESSION['close_modal'] = true;
-    } else {
-        $_SESSION['error'] = "Error submitting your wedding plan. Please try again.";
-    }
-
-    $stmt->close();
-    $conn->close();
-
-    // Redirect to home page
-    header("Location: " . site_url('pages/index.php'));
+if (!isLoggedIn()) {
+    $_SESSION['error'] = 'Please sign in to submit your wedding plan.';
+    header('Location: ' . site_url('includes/login & registration.php'));
     exit();
 }
-?> 
+
+$userId = (int) $_SESSION['user_id'];
+$brideName = trim((string) ($_POST['brideName'] ?? ''));
+$groomName = trim((string) ($_POST['groomName'] ?? ''));
+$brideAge = filter_var($_POST['brideAge'] ?? null, FILTER_VALIDATE_INT);
+$groomAge = filter_var($_POST['groomAge'] ?? null, FILTER_VALIDATE_INT);
+$weddingDate = trim((string) ($_POST['weddingDate'] ?? ''));
+$venuePreference = trim((string) ($_POST['venuePreference'] ?? ''));
+$guestCount = filter_var($_POST['guestCount'] ?? null, FILTER_VALIDATE_INT);
+$guestConsiderations = trim((string) ($_POST['guestConsiderations'] ?? ''));
+$budgetRange = trim((string) ($_POST['budgetRange'] ?? ''));
+$additionalNotes = trim((string) ($_POST['additionalNotes'] ?? ''));
+$budgetRanges = ['10000-25000', '25000-50000', '50000-100000', '100000+'];
+$date = DateTime::createFromFormat('!Y-m-d', $weddingDate);
+
+if (
+    strlen($brideName) < 1 || strlen($brideName) > 100
+    || strlen($groomName) < 1 || strlen($groomName) > 100
+    || $brideAge === false || $brideAge < 18 || $brideAge > 120
+    || $groomAge === false || $groomAge < 18 || $groomAge > 120
+    || !$date || $date->format('Y-m-d') !== $weddingDate || $date < new DateTime('today')
+    || strlen($venuePreference) < 1 || strlen($venuePreference) > 255
+    || $guestCount === false || $guestCount < 1 || $guestCount > 5000
+    || !in_array($budgetRange, $budgetRanges, true)
+    || strlen($guestConsiderations) > 5000 || strlen($additionalNotes) > 5000
+) {
+    $_SESSION['error'] = 'Please check the wedding details and try again.';
+    header('Location: ' . site_url('pages/index.php#bridalInfoModal'));
+    exit();
+}
+
+$uploadedFiles = [];
+$transactionOpen = false;
+try {
+    $guestListFile = '';
+    if (isset($_FILES['guestList']) && $_FILES['guestList']['error'] !== UPLOAD_ERR_NO_FILE) {
+        $guestListName = store_validated_upload(
+            $_FILES['guestList'],
+            __DIR__ . '/../uploads/guest_lists',
+            [
+                'text/csv' => 'csv',
+                'text/plain' => 'csv',
+                'application/vnd.ms-excel' => 'xls',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+            ],
+            5 * 1024 * 1024
+        );
+        $guestListFile = 'uploads/guest_lists/' . $guestListName;
+        $uploadedFiles[] = __DIR__ . '/../' . $guestListFile;
+    }
+
+    $invitationFiles = [];
+    if (isset($_FILES['invitationFiles'])) {
+        $files = $_FILES['invitationFiles'];
+        if (!is_array($files['tmp_name']) || count($files['tmp_name']) > 5) {
+            throw new RuntimeException('Too many invitation files were provided.');
+        }
+        foreach ($files['tmp_name'] as $index => $temporaryFile) {
+            if ($files['error'][$index] === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+            $file = [
+                'error' => $files['error'][$index],
+                'size' => $files['size'][$index],
+                'tmp_name' => $temporaryFile,
+            ];
+            $filename = store_validated_upload(
+                $file,
+                __DIR__ . '/../uploads/invitations',
+                [
+                    'image/jpeg' => 'jpg',
+                    'image/png' => 'png',
+                    'application/pdf' => 'pdf',
+                ],
+                5 * 1024 * 1024
+            );
+            $invitationFiles[] = 'uploads/invitations/' . $filename;
+            $uploadedFiles[] = __DIR__ . '/../uploads/invitations/' . $filename;
+        }
+    }
+
+    $conn->begin_transaction();
+    $transactionOpen = true;
+    $stmt = $conn->prepare(
+        'INSERT INTO wedding_plans (
+            user_id, bride_name, groom_name, bride_age, groom_age, wedding_date,
+            venue_preference, guest_count, guest_list_file, guest_considerations,
+            budget_range, invitation_files, additional_notes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    $invitationFilesJson = json_encode($invitationFiles);
+    $stmt->bind_param(
+        'issiississsss',
+        $userId,
+        $brideName,
+        $groomName,
+        $brideAge,
+        $groomAge,
+        $weddingDate,
+        $venuePreference,
+        $guestCount,
+        $guestListFile,
+        $guestConsiderations,
+        $budgetRange,
+        $invitationFilesJson,
+        $additionalNotes
+    );
+    $stmt->execute();
+    $stmt->close();
+    $conn->commit();
+    $transactionOpen = false;
+
+    $_SESSION['success'] = 'Your wedding plan has been submitted successfully.';
+    $_SESSION['close_modal'] = true;
+} catch (Throwable $e) {
+    if ($transactionOpen) {
+        $conn->rollback();
+    }
+    foreach ($uploadedFiles as $uploadedFile) {
+        if (is_file($uploadedFile)) {
+            unlink($uploadedFile);
+        }
+    }
+    error_log('Wedding plan submission failed: ' . $e->getMessage());
+    $_SESSION['error'] = 'We could not submit your wedding plan. Please check uploaded files and try again.';
+}
+
+header('Location: ' . site_url('pages/index.php'));
+exit();

@@ -1,0 +1,12 @@
+.git
+.github
+.vercel
+.env
+.env.*
+!.env.example
+node_modules
+vendor
+logs/*
+uploads/guest_lists/*
+uploads/invitations/*
+.DS_Store

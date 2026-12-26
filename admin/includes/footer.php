@@ -7,7 +7,38 @@
     <script src="https://cdn.datatables.net/1.11.5/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.datatables.net/1.11.5/js/dataTables.bootstrap5.min.js"></script>
     <link href="https://cdn.datatables.net/1.11.5/css/dataTables.bootstrap5.min.css" rel="stylesheet">
-    
+
+    <script>
+        (() => {
+            const token = document.querySelector('meta[name="csrf-token"]')?.content;
+            if (!token) return;
+
+            document.querySelectorAll('form').forEach((form) => {
+                if (form.method.toLowerCase() !== 'post' || form.elements.namedItem('csrf_token')) return;
+                const field = document.createElement('input');
+                field.type = 'hidden';
+                field.name = 'csrf_token';
+                field.value = token;
+                form.appendChild(field);
+            });
+
+            const originalFetch = window.fetch.bind(window);
+            window.fetch = (input, init = {}) => {
+                const requestUrl = input instanceof Request ? input.url : String(input);
+                const method = (init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+                const url = new URL(requestUrl, window.location.href);
+                if (url.origin !== window.location.origin || ['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+                    return originalFetch(input, init);
+                }
+
+                const headers = new Headers(input instanceof Request ? input.headers : undefined);
+                new Headers(init.headers || {}).forEach((value, name) => headers.set(name, value));
+                headers.set('X-CSRF-Token', token);
+                return originalFetch(input, { ...init, headers });
+            };
+        })();
+    </script>
+
     <script>
         $(document).ready(function() {
             // Initialize DataTables if they exist

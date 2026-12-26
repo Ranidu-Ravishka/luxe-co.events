@@ -1,12 +1,16 @@
 <?php
 require_once '../includes/config.php';
 requireAdmin();
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_csrf_token();
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
     <title>Luxe & Co. Events - Admin Dashboard</title>
     <!-- Bootstrap CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -115,20 +119,25 @@ requireAdmin();
 
         <!-- Page Content -->
         <div id="content">
-            <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+            <nav class="navbar navbar-expand-lg admin-topbar">
                 <div class="container-fluid">
-                    <button type="button" id="sidebarCollapse" class="btn btn-dark">
+                    <button type="button" id="sidebarCollapse" class="btn btn-outline-secondary" aria-label="Toggle navigation">
                         <i class="fas fa-bars"></i>
                     </button>
                     <div class="ms-auto">
                         <div class="dropdown">
-                            <button class="btn btn-dark dropdown-toggle" type="button" id="dropdownMenuButton" 
+                            <button class="btn btn-outline-secondary dropdown-toggle" type="button" id="dropdownMenuButton" 
                                     data-bs-toggle="dropdown" aria-expanded="false">
                                 Welcome, <?php echo htmlspecialchars($_SESSION['admin']['username'] ?? 'Admin'); ?>
                             </button>
                             <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="dropdownMenuButton">
                                 <li><a class="dropdown-item" href="profile.php">Profile</a></li>
-                                <li><a class="dropdown-item" href="logout.php">Logout</a></li>
+                                <li>
+                                    <form method="post" action="logout.php">
+                                        <?= csrf_field(); ?>
+                                        <button class="dropdown-item" type="submit">Logout</button>
+                                    </form>
+                                </li>
                             </ul>
                         </div>
                     </div>

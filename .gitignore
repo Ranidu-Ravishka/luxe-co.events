@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.vercel/
+/vendor/
+/node_modules/
+/logs/*
+!/logs/.gitkeep
+/uploads/guest_lists/*
+/uploads/invitations/*

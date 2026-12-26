@@ -1,5 +1,4 @@
 <?php
-session_start();
 require_once('../includes/config.php');
 
 // Check if user is logged in
@@ -11,6 +10,7 @@ if (!isset($_SESSION['user_id'])) {
 
 // Check if form was submitted
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_csrf_token();
     // Validate input
     if (empty($_POST['content']) || empty($_POST['rating'])) {
         $_SESSION['testimonial_error'] = "Please fill in all required fields.";

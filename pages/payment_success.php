@@ -1,44 +1,41 @@
 <?php
-session_start();
-require_once '../includes/config.php';
+require_once __DIR__ . '/../includes/config.php';
 
-// Check if user is logged in
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
+if (!isLoggedIn()) {
+    header('Location: ' . site_url('includes/login & registration.php'));
     exit();
 }
+
+$receipt = $_SESSION['verified_payment_receipt'] ?? null;
+unset($_SESSION['verified_payment_receipt']);
+if (
+    !is_array($receipt)
+    || !isset($receipt['transaction_id'], $receipt['verified_at'])
+    || time() - (int) $receipt['verified_at'] > 600
+) {
+    $_SESSION['error'] = 'No recently verified payment was available to display.';
+    header('Location: ' . site_url('pages/account.php#bookings'));
+    exit();
+}
+
+include __DIR__ . '/../includes/header.php';
 ?>
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Payment Successful - Wedding Planning</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
-</head>
-<body>
-    <?php include '../includes/header.php'; ?>
-
-    <div class="container py-5">
-        <div class="row justify-content-center">
-            <div class="col-md-8 text-center">
-                <div class="card shadow">
-                    <div class="card-body p-5">
-                        <i class="fas fa-check-circle text-success" style="font-size: 4rem;"></i>
-                        <h2 class="mt-4">Payment Successful!</h2>
-                        <p class="lead">Thank you for your payment. Your transaction has been completed successfully.</p>
-                        <div class="mt-4">
-                            <a href="account.php#bookings" class="btn btn-primary">View My Bookings</a>
-                            <a href="index.php" class="btn btn-outline-secondary ms-2">Return to Home</a>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+<section class="payment-result container py-5">
+    <div class="payment-result__panel">
+        <p class="eyebrow">Payment verified</p>
+        <h1>Thank you. Your booking is confirmed.</h1>
+        <p>Your payment was verified and recorded securely.</p>
+        <p class="payment-result__reference">Transaction reference <strong><?= htmlspecialchars((string) $receipt['transaction_id'], ENT_QUOTES, 'UTF-8'); ?></strong></p>
+        <a class="btn btn-primary" href="<?= htmlspecialchars(site_url('pages/account.php#bookings'), ENT_QUOTES, 'UTF-8'); ?>">View your bookings</a>
     </div>
+</section>
 
-    <?php include '../includes/footer.php'; ?>
-</body>
-</html> 
+<style>
+.payment-result { max-width: 58rem; }
+.payment-result__panel { margin: 3rem auto; padding: clamp(2rem, 6vw, 4rem); border: 1px solid var(--border-soft); background: var(--soft-white); text-align: center; }
+.payment-result__panel h1 { max-width: 14ch; margin: .5rem auto 1rem; font-size: clamp(2.6rem, 6vw, 4.5rem); }
+.payment-result__reference { margin: 1.5rem 0 2rem; color: var(--stone); overflow-wrap: anywhere; }
+</style>
+
+<?php include __DIR__ . '/../includes/footer.php'; ?>
